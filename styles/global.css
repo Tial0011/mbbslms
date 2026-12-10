@@ -1,0 +1,16 @@
+/* Styles shared by every page */
+body { min-height: 100vh; font-family: var(--font-base); line-height: 1.5; color: var(--color-text); background: var(--color-white); }
+a { color: var(--color-primary); }
+:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
+.container { width: min(100% - 2rem, 68rem); margin-inline: auto; }
+.muted { color: var(--color-muted); }
+.hero { padding-block: var(--space-6); text-align: center; }
+.hero h1 { font-size: clamp(1.75rem, 5vw, 2.75rem); line-height: 1.2; color: var(--color-primary); margin-bottom: var(--space-3); }
+.hero__actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-3); margin-top: var(--space-5); }
+.link-button { padding: var(--space-3) var(--space-5); border: 1px solid var(--color-primary); border-radius: var(--radius-md); background: var(--color-primary); color: var(--color-white); font-weight: 600; text-decoration: none; }
+.link-button--outline { background: var(--color-white); color: var(--color-primary); }
+
+[hidden] { display: none !important; }
+.loader { display: grid; justify-items: center; gap: var(--space-3); padding-block: var(--space-6); color: var(--color-muted); }
+.loader::before { content: ""; width: 2rem; height: 2rem; border: 3px solid var(--color-border); border-top-color: var(--color-primary); border-radius: 50%; animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }

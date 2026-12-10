@@ -1,0 +1,13 @@
+.auth-layout { display: grid; gap: var(--space-4); padding-block: var(--space-4) var(--space-6); }
+.auth-layout__panel { padding: var(--space-5); border-radius: var(--radius-lg); background: linear-gradient(150deg, var(--color-primary), var(--color-primary-hover)); color: var(--color-white); }
+.auth-layout__panel h2 { font-size: var(--font-size-xl); line-height: 1.2; }
+.auth-layout__panel p:last-child { display: none; margin-top: var(--space-3); opacity: 0.85; }
+.auth-layout__eyebrow { margin-bottom: var(--space-2); font-size: var(--font-size-sm); font-weight: 600; opacity: 0.75; letter-spacing: 0.04em; }
+.auth-layout__content { min-width: 0; align-self: center; }
+
+@media (min-width: 56rem) {
+  .auth-layout { grid-template-columns: 1fr 1fr; gap: var(--space-6); min-height: calc(100vh - 4rem); padding-block: var(--space-6); }
+  .auth-layout__panel { display: flex; flex-direction: column; justify-content: center; padding: var(--space-6); }
+  .auth-layout__panel h2 { font-size: 2.5rem; }
+  .auth-layout__panel p:last-child { display: block; }
+}

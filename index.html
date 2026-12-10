@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PHS LMS</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/styles/variables.css">
+  <link rel="stylesheet" href="/styles/reset.css">
+  <link rel="stylesheet" href="/styles/global.css">
+</head>
+<body>
+  <!-- Landing page. The navbar component is mounted here by main.js -->
+  <div id="navbar"></div>
+  <main class="container hero">
+    <h1>Physiology Learning Portal</h1>
+    <p class="muted">A three-week PHS lecture project for 200-level MBBS and BDS students.</p>
+    <div class="hero__actions">
+      <a class="link-button" data-route="login" href="/pages/login/login.html">Log in</a>
+      <a class="link-button link-button--outline" data-route="signup" href="/pages/signup/signup.html">Student sign up</a>
+    </div>
+  </main>
+  <script type="module" src="/scripts/main.js"></script>
+</body>
+</html>

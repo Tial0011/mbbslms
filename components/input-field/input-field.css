@@ -1,0 +1,9 @@
+.input-field { display: grid; gap: var(--space-1); }
+.input-field__label { font-size: var(--font-size-sm); font-weight: 600; }
+.input-field__row { position: relative; }
+.input-field__control { width: 100%; min-height: 2.875rem; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-white); }
+.input-field__control[type="password"], .input-field__control[data-password] { padding-right: 4.5rem; }
+.input-field__control[aria-invalid="true"] { border-color: var(--color-danger); }
+.input-field__toggle { position: absolute; inset: 0 0 0 auto; padding: 0 var(--space-3); border: 0; background: none; color: var(--color-primary); font-size: var(--font-size-sm); font-weight: 600; cursor: pointer; }
+.input-field__hint { font-size: var(--font-size-sm); color: var(--color-muted); }
+.input-field__error { font-size: var(--font-size-sm); color: var(--color-danger); }

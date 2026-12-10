@@ -1,0 +1,2 @@
+/* signup page layout. Card styling lives in components/auth-card. */
+body { background: var(--color-surface); }

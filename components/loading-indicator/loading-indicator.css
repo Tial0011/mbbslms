@@ -1,0 +1,6 @@
+.loading-indicator { display: grid; min-height: 130px; align-content: center; justify-items: center; gap: .75rem; color: #68748a; font-size: .85rem; }
+.loading-indicator__spinner { width: 2rem; height: 2rem; border: 3px solid #dce3ed; border-top-color: #17356d; border-radius: 50%; animation: loading-indicator-spin .8s linear infinite; }
+@keyframes loading-indicator-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .loading-indicator__spinner { animation-duration: 2s; }
+}

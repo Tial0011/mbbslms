@@ -1,0 +1,2 @@
+/* Student-only styles. Shared layout is in components/dashboard-shell. */
+body { background: var(--color-surface); }

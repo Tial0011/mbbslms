@@ -1,0 +1,27 @@
+[build]
+  command = "node tools/build.js"
+  publish = "dist"
+  functions = "netlify/functions"
+
+[build.environment]
+  NODE_VERSION = "22"
+  # The Firebase web key is meant to be public; stop secret scanning failing on it.
+  SECRETS_SCAN_OMIT_PATHS = "dist/services/firebase-config.js"
+
+# Short addresses
+[[redirects]]
+  from = "/login"
+  to = "/pages/login/login.html"
+  status = 302
+
+[[redirects]]
+  from = "/signup"
+  to = "/pages/signup/signup.html"
+  status = 302
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    X-Frame-Options = "DENY"
+    Referrer-Policy = "strict-origin-when-cross-origin"

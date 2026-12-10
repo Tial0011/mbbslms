@@ -1,0 +1,73 @@
+rules_version = '2';
+
+// Everything not allowed below is denied.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+
+    // Same normalisation as matricKey() in services/validation.js
+    function matricKey(matric) { return matric.replace('[^A-Z0-9]', ''); }
+
+    match /users/{uid} {
+      // Read only your own profile. No listing.
+      allow get: if signedIn() && request.auth.uid == uid;
+
+      // Self-registration can only ever create a STUDENT profile.
+      // The lecturer profile is created by hand in the Firebase console,
+      // which bypasses these rules.
+      allow create: if signedIn()
+        && request.auth.uid == uid
+        // Change this if the lecturer uses a different email.
+        && request.auth.token.email != 'taiwoalex35@gmail.com'
+        && request.resource.data.keys().hasOnly(
+             ['uid', 'fullName', 'matricNumber', 'department', 'email', 'role', 'createdAt'])
+        && request.resource.data.keys().hasAll(
+             ['uid', 'fullName', 'matricNumber', 'department', 'email', 'role', 'createdAt'])
+        && request.resource.data.uid == uid
+        && request.resource.data.role == 'student'
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.department in ['MBBS', 'BDS']
+        && request.resource.data.fullName is string
+        && request.resource.data.fullName.size() >= 3
+        && request.resource.data.fullName.size() <= 100
+        && request.resource.data.matricNumber is string
+        && request.resource.data.matricNumber.size() >= 4
+        && request.resource.data.matricNumber.size() <= 30
+        && request.resource.data.matricNumber.matches('^[A-Z0-9]+(/[A-Z0-9]+)*$')
+        && request.resource.data.matricNumber.matches('.*[0-9].*')
+        && request.resource.data.createdAt == request.time
+        // The matric number must be claimed by this user in the same write.
+        && getAfter(/databases/$(database)/documents/matricNumbers/$(matricKey(request.resource.data.matricNumber))).data.uid == uid;
+
+      // Profiles (including role) cannot be changed or removed by users.
+      allow update, delete: if false;
+    }
+
+    // One document per matric number. This is what makes duplicates impossible:
+    // writing to an existing document is an "update", which is denied.
+    match /matricNumbers/{key} {
+      allow get: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['uid', 'createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && matricKey(getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.matricNumber) == key;
+      allow update, delete: if false;
+    }
+
+    // Lecture/course data is served only by authenticated Netlify Functions.
+    // Admin SDK calls bypass these rules; browser clients cannot read or write it.
+    match /courses/{courseId} {
+      allow read, write: if false;
+    }
+
+    match /lectures/{lectureId} {
+      allow read, write: if false;
+    }
+
+    match /lectures/{lectureId}/{subcollection}/{documentId} {
+      allow read, write: if false;
+    }
+  }
+}
