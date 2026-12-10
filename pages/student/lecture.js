@@ -276,8 +276,9 @@ function attachAudio(lecture) {
     if (Number.isFinite(audio.duration) && audio.duration > 0) {
       state.seek.max = String(Math.floor(audio.duration));
       state.durationTime.textContent = formatClock(audio.duration);
-      // The server compares intervals against its own duration; never exceed it.
-      if (serverDuration) state.durationLimit = Math.min(serverDuration, audio.duration);
+      // Prefer the server's length, but still report when it is missing so the
+      // server can answer with a clear "duration unavailable" reason.
+      state.durationLimit = serverDuration ? Math.min(serverDuration, audio.duration) : audio.duration;
     }
     updateSeekFill(0, 0);
     setDockStatus('Ready');
@@ -405,6 +406,15 @@ async function flushProgress() {
     state.progress = { ...state.progress, ...progress };
     updateProgressUi();
   } catch (error) {
+    if (error.code === 'duration_unavailable') {
+      // Retrying cannot help: the lecture has no stored recording length, so
+      // stop the loop and tell the student instead of showing a dead 0%.
+      state.pending = [];
+      state.durationLimit = 0;
+      showAlert('Listening is not being counted yet: the server has no length for this recording. Ask your lecturer to re-upload the audio, then reload this page.');
+      setDockStatus('Progress unavailable');
+      return;
+    }
     // Keep the data so the next flush can try again (unless it was rejected).
     if (error.status >= 400 && error.status < 500) {
       console.warn('Progress rejected:', error.message);
