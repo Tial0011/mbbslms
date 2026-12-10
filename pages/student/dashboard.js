@@ -35,7 +35,9 @@ document.querySelector('#app').replaceChildren(await createDashboardShell({
 function renderLectures(items, loadError) {
   if (loadError) {
     const box = el('div', 'lecture-empty');
-    box.append(el('p', '', 'Your lectures could not be loaded. Check your connection and try again.'));
+    box.append(el('p', '', 'Your lectures could not be loaded.'));
+    if (loadError.message) box.append(el('p', 'lecture-empty__detail', loadError.message));
+    box.append(el('p', '', 'Check your connection and try again.'));
     const retry = el('button', 'lecture-empty__retry', 'Try again');
     retry.type = 'button';
     retry.addEventListener('click', () => window.location.reload());

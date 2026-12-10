@@ -28,4 +28,5 @@ body { background: var(--color-surface); }
 .lecture-tile__open:hover { background: var(--color-primary-hover); }
 
 .lecture-empty { margin: 0; padding: 1.6rem 1rem; border: 1px dashed var(--color-border); border-radius: var(--radius-md); color: var(--color-muted); background: var(--color-surface); font-size: 0.85rem; text-align: center; }
+.lecture-empty__detail { margin-top: 0.35rem; color: #54627a; font-size: 0.78rem; }
 .lecture-empty__retry { margin-top: 0.8rem; padding: 0.45rem 0.9rem; border: 1px solid var(--color-primary); border-radius: 8px; color: var(--color-primary); background: #fff; font-size: 0.8rem; font-weight: 700; cursor: pointer; }

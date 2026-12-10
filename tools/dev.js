@@ -7,7 +7,10 @@
  *     $env:API_PROXY = "https://your-site.netlify.app"; npm.cmd run dev     (PowerShell)
  *     API_PROXY=https://your-site.netlify.app npm.cmd run dev               (bash)
  *
- * Only /.netlify/functions/* is forwarded; everything else is local.
+ * Only /.netlify/functions/* is forwarded; everything else is local. If the
+ * deployed server cannot list lectures yet, name the ones to show:
+ *
+ *     $env:API_PROXY_LECTURES = "lectureId1,lectureId2"
  */
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -23,6 +26,10 @@ const TYPES = {
 };
 const PORT = process.env.PORT || 8000;
 const API_PROXY = (process.env.API_PROXY || '').replace(/\/+$/, '');
+// The deployed server may not know the lecture list yet; name the lectures the
+// local UI should show so the player can be developed against real media.
+const LECTURE_IDS = (process.env.API_PROXY_LECTURES || '')
+  .split(',').map((id) => id.trim()).filter(Boolean);
 
 async function readBody(request) {
   const chunks = [];
@@ -30,14 +37,39 @@ async function readBody(request) {
   return Buffer.concat(chunks);
 }
 
-/** Forward a Netlify Function call to the deployed site (dev only). */
-async function proxyFunction(request, response) {
+function forwardHeaders(request) {
   const headers = new Headers();
   for (const [name, value] of Object.entries(request.headers)) {
     if (!['host', 'connection', 'content-length', 'accept-encoding'].includes(name) && value) {
       headers.set(name, Array.isArray(value) ? value.join(', ') : value);
     }
   }
+  return headers;
+}
+
+/**
+ * Build a lecture list from the deployed single-lecture endpoint. Only used
+ * when API_PROXY_LECTURES names lectures; the real list lives in the function.
+ */
+async function proxyLectureList(request, response) {
+  const headers = forwardHeaders(request);
+  const lectures = [];
+  for (const id of LECTURE_IDS) {
+    const upstream = await fetch(
+      `${API_PROXY}/.netlify/functions/student-lecture?lectureId=${encodeURIComponent(id)}`,
+      { headers },
+    );
+    if (!upstream.ok) continue;
+    const body = await upstream.json();
+    if (body.lecture) lectures.push(body.lecture);
+  }
+  response.writeHead(200, { 'Content-Type': 'application/json' });
+  response.end(JSON.stringify({ lectures, serverTime: new Date().toISOString() }));
+}
+
+/** Forward a Netlify Function call to the deployed site (dev only). */
+async function proxyFunction(request, response) {
+  const headers = forwardHeaders(request);
   const body = ['GET', 'HEAD'].includes(request.method) ? undefined : await readBody(request);
   const upstream = await fetch(new URL(request.url, API_PROXY), {
     method: request.method,
@@ -55,9 +87,15 @@ async function proxyFunction(request, response) {
 
 createServer(async (request, response) => {
   try {
-    let path = decodeURIComponent(new URL(request.url, 'http://x').pathname);
+    const url = new URL(request.url, 'http://x');
+    let path = decodeURIComponent(url.pathname);
     if (API_PROXY && path.startsWith('/.netlify/functions/')) {
-      await proxyFunction(request, response);
+      const isLectureList = LECTURE_IDS.length
+        && request.method === 'GET'
+        && path.endsWith('/student-lecture')
+        && !url.searchParams.get('lectureId');
+      if (isLectureList) await proxyLectureList(request, response);
+      else await proxyFunction(request, response);
       return;
     }
     if (path.endsWith('/')) path += 'index.html';

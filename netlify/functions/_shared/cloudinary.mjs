@@ -118,7 +118,7 @@ export async function verifyLectureMedia(kind, submitted) {
     format,
     bytes: asset.bytes,
     originalFilename: asset.original_filename || submitted.originalFilename || '',
-    durationSeconds: Number.isFinite(asset.duration) ? asset.duration : null,
+    durationSeconds: Number.isFinite(Number(asset.duration)) && Number(asset.duration) > 0 ? Number(asset.duration) : null,
   };
 }
 
