@@ -150,3 +150,23 @@ export function createPrivateMediaUrl(asset, expiresAt) {
     attachment: false,
   });
 }
+
+/**
+ * Reads an audio/video length from Cloudinary. Uploads saved before Cloudinary
+ * reported a duration have `durationSeconds: null`, which used to block progress
+ * tracking for that lecture forever.
+ */
+export async function fetchMediaDuration(asset) {
+  if (!asset?.assetId && !asset?.publicId) return null;
+  config();
+  try {
+    const resource = asset.assetId
+      ? await cloudinary.api.resource_by_asset_id(asset.assetId)
+      : await cloudinary.api.resource(asset.publicId, { resource_type: asset.resourceType, type: 'private' });
+    const duration = Number(resource?.duration);
+    return Number.isFinite(duration) && duration > 0 ? duration : null;
+  } catch (error) {
+    console.error('Cloudinary duration lookup failed:', cloudinaryErrorDetails(error));
+    return null;
+  }
+}

@@ -1,5 +1,5 @@
 import { Timestamp } from 'firebase-admin/firestore';
-import { verifyLectureMedia } from './cloudinary.mjs';
+import { fetchMediaDuration, verifyLectureMedia } from './cloudinary.mjs';
 import { COURSE_ID } from './domain.mjs';
 import { HttpError, requireDate, requireString } from './http.mjs';
 import { db, timestampDate } from './firebase.mjs';
@@ -53,6 +53,27 @@ export async function validateLectureInput(input) {
     slides,
     video,
   };
+}
+
+/**
+ * The audio length used for engagement maths. Older lecture records have no
+ * stored duration, so ask Cloudinary once and save it on the lecture.
+ */
+export async function resolveAudioDuration(lectureRef, lecture) {
+  const stored = Number(lecture.audio?.durationSeconds);
+  if (Number.isFinite(stored) && stored > 0) return stored;
+  if (!lecture.audio) return null;
+
+  const duration = await fetchMediaDuration(lecture.audio);
+  if (!duration) return null;
+  lecture.audio.durationSeconds = duration;
+  try {
+    await lectureRef.update({ 'audio.durationSeconds': duration, updatedAt: Timestamp.now() });
+  } catch (error) {
+    // Tracking still works for this request; the next one tries again.
+    console.error('Could not save the audio duration on the lecture:', error?.code || error?.name);
+  }
+  return duration;
 }
 
 export function mediaAssets(lecture) {

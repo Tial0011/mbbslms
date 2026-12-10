@@ -25,6 +25,7 @@ export async function createSlideViewer({
   format = 'pdf',
   title = 'Lecture slides',
   startPage = 1,
+  refreshUrl = null,
   onPageChange = () => {},
   onStatus = () => {},
 }) {
@@ -83,7 +84,10 @@ export async function createSlideViewer({
   let pageNumber = 1;
   let pageCount = 0;
   let zoom = 1;
-  let fitMode = 'page';
+  // 'auto' fits a whole landscape slide, but widens a portrait page so the
+  // text is as large as the screen allows.
+  let fitMode = 'auto';
+  let pagePortrait = false;
   let renderTask = null;
   let renderToken = 0;
   let objectUrl = '';
@@ -112,13 +116,18 @@ export async function createSlideViewer({
     fallback.hidden = false;
   }
 
+  function currentFit() {
+    if (fitMode !== 'auto') return fitMode;
+    return pagePortrait ? 'width' : 'page';
+  }
+
   function updatePager() {
     pageLabel.textContent = pdf ? String(pageNumber) : '–';
     countLabel.textContent = pdf ? String(pageCount) : '–';
     prev.disabled = readOnly || !pdf || pageNumber <= 1;
     next.disabled = readOnly || !pdf || pageNumber >= pageCount;
     zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
-    fitButton.textContent = fitMode === 'width' ? 'Fit page' : 'Fit width';
+    fitButton.textContent = currentFit() === 'width' ? 'Fit page' : 'Fit width';
     onPageChange(pageNumber, pageCount);
   }
 
@@ -134,8 +143,9 @@ export async function createSlideViewer({
     const padY = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
     const availableWidth = Math.max(140, stage.clientWidth - padX);
     const availableHeight = Math.max(140, stage.clientHeight - padY);
+    pagePortrait = base.height > base.width;
     const widthScale = availableWidth / base.width;
-    const fitted = fitMode === 'width'
+    const fitted = currentFit() === 'width'
       ? widthScale
       : Math.min(widthScale, availableHeight / base.height);
     const limit = MAX_CANVAS_EDGE / Math.max(base.width, base.height);
@@ -165,6 +175,7 @@ export async function createSlideViewer({
       if (error?.name !== 'RenderingCancelledException') throw error;
     }
     renderTask = null;
+    updatePager();
   }
 
   function safeRender() {
@@ -197,7 +208,7 @@ export async function createSlideViewer({
     safeRender();
   });
   fitButton.addEventListener('click', () => {
-    fitMode = fitMode === 'width' ? 'page' : 'width';
+    fitMode = currentFit() === 'width' ? 'page' : 'width';
     zoom = 1;
     updatePager();
     safeRender();
@@ -228,6 +239,36 @@ export async function createSlideViewer({
   });
   observer.observe(stage);
 
+  /** Read the file while reporting how much has arrived. */
+  async function downloadSlides(source) {
+    const response = await fetch(source, { cache: 'no-store' });
+    if (!response.ok) return { response };
+    const total = Number(response.headers.get('content-length')) || 0;
+    if (!response.body || !total) return { response, bytes: new Uint8Array(await response.arrayBuffer()) };
+
+    const reader = response.body.getReader();
+    const chunks = [];
+    let received = 0;
+    let marked = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      received += value.length;
+      if (performance.now() - marked > 400) {
+        marked = performance.now();
+        setStatus(`Downloading slides… ${Math.min(99, Math.round((received / total) * 100))}%`);
+      }
+    }
+    const bytes = new Uint8Array(received);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.length;
+    }
+    return { response, bytes };
+  }
+
   async function load() {
     if (readOnly) {
       showFallback(
@@ -240,11 +281,22 @@ export async function createSlideViewer({
       const pdfjs = await import(`${PDFJS_BASE}pdf.min.mjs`);
       pdfjs.GlobalWorkerOptions.workerSrc = `${PDFJS_BASE}pdf.worker.min.mjs`;
 
-      const response = await fetch(url, { cache: 'no-store' });
-      if (!response.ok) throw new Error(`The slides could not be downloaded (HTTP ${response.status}).`);
-      const bytes = new Uint8Array(await response.arrayBuffer());
+      setStatus('Downloading slides…');
+      let source = url;
+      let downloadResult = await downloadSlides(source);
+      // A signed Cloudinary link lasts a minute; a slow connection can outlive it.
+      if ((downloadResult.response.status === 401 || downloadResult.response.status === 403) && refreshUrl) {
+        setStatus('Refreshing the slide link…');
+        source = await refreshUrl();
+        downloadResult = await downloadSlides(source);
+      }
+      if (!downloadResult.response.ok || !downloadResult.bytes) {
+        throw new Error(`The slides could not be downloaded (HTTP ${downloadResult.response.status}).`);
+      }
+      const bytes = downloadResult.bytes;
       if (destroyed) return;
 
+      setStatus('Preparing slides…');
       objectUrl = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
       download.href = objectUrl;
       download.hidden = false;

@@ -2,6 +2,7 @@ import { db, requireIdentity } from './_shared/firebase.mjs';
 import { createPrivateMediaUrl } from './_shared/cloudinary.mjs';
 import { COURSE_ID, effectiveStatus } from './_shared/domain.mjs';
 import { endpoint, HttpError, json, requireId } from './_shared/http.mjs';
+import { resolveAudioDuration } from './_shared/lectures.mjs';
 import { serializeStudentLecture } from './_shared/student.mjs';
 
 /** The student's own progress and attendance for one lecture. */
@@ -39,6 +40,9 @@ async function lectureDetail(lectureId, uid) {
     throw new HttpError(403, 'lecture_unavailable', 'This lecture is not available now.');
   }
   const expiresAt = Math.floor(Math.min(now + 60, lecture.availableUntil.toMillis()) / 1000);
+  // Old records may not have a duration yet; without it the player cannot
+  // report engagement, so fill it in before answering.
+  if (lecture.audio) await resolveAudioDuration(lectureRef, lecture);
   const media = {};
   for (const key of ['audio', 'slides', 'video']) {
     if (lecture[key]) {

@@ -23,6 +23,7 @@ const state = {
   attendance: null,
   pending: [],
   lastPosition: null,
+  wasPlaying: false,
   sending: false,
   refreshing: false,
   refreshAttempts: 0,
@@ -135,6 +136,7 @@ async function mountSlides(lecture) {
       format: lecture.slides.format,
       title: lecture.title,
       startPage: readSavedPage(lecture.id),
+      refreshUrl: async () => (await getMediaUrl(lectureId, 'slides')).url,
       onPageChange: (page, count) => {
         if (page > 0 && count > 0) savePage(lecture.id, page, count);
       },
@@ -195,7 +197,9 @@ function buildAboutCard(lecture) {
     if (!value) return;
     facts.append(el('dt', '', term), el('dd', '', value));
   };
-  add('Audio', lecture.audio?.durationSeconds ? formatMinutes(lecture.audio.durationSeconds) : 'Not uploaded');
+  add('Audio', lecture.audio
+    ? (lecture.audio.durationSeconds ? formatMinutes(lecture.audio.durationSeconds) : lecture.audio.format?.toUpperCase() || 'Uploaded')
+    : 'Not uploaded');
   add('Slides', lecture.slides ? lecture.slides.format.toUpperCase() : 'Not uploaded');
   add('Closes', formatDateTime(lecture.availableUntil));
   card.append(facts);
@@ -279,12 +283,14 @@ function attachAudio(lecture) {
     setDockStatus('Ready');
   });
   audio.addEventListener('play', () => {
+    state.wasPlaying = true;
     state.lastPosition = audio.currentTime;
     state.playButton.textContent = '❚❚';
     state.playButton.setAttribute('aria-label', 'Pause recording');
     setDockStatus('Listening');
   });
   audio.addEventListener('pause', () => {
+    state.wasPlaying = false;
     state.playButton.textContent = '▶';
     state.playButton.setAttribute('aria-label', 'Play recording');
     setDockStatus(audio.ended ? 'Finished' : 'Paused');
@@ -316,7 +322,8 @@ function attachAudio(lecture) {
 async function refreshAudioUrl() {
   if (!state.audio || state.refreshing) return;
   const audio = state.audio;
-  const wasPlaying = !audio.paused;
+  // Never start playback on our own: only resume if the student was playing.
+  const wasPlaying = state.wasPlaying === true;
   const position = audio.currentTime;
   state.refreshing = true;
   try {
