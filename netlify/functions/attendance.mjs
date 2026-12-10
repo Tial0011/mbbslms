@@ -1,6 +1,7 @@
 import { db, requireIdentity, timestampDate } from './_shared/firebase.mjs';
 import { COURSE_ID, effectiveStatus } from './_shared/domain.mjs';
 import { endpoint, HttpError, json, readJson, requireId } from './_shared/http.mjs';
+import { resolveAudioDuration } from './_shared/lectures.mjs';
 
 async function handler(request) {
   const identity = await requireIdentity(request, request.method === 'POST' ? ['student'] : ['lecturer']);
@@ -44,7 +45,7 @@ async function handler(request) {
     throw new HttpError(403, 'lecture_unavailable', 'Attendance is not available for this lecture now.');
   }
   const progress = progressSnapshot.data();
-  const duration = lecture.audio?.durationSeconds;
+  const duration = await resolveAudioDuration(lectureRef, lecture);
   const totalUniqueSeconds = Number(progress?.totalUniqueSeconds || 0);
   if (!duration || totalUniqueSeconds / duration * 100 < lecture.minEngagementPercent) {
     throw new HttpError(403, 'threshold_not_met', 'Complete the required unique audio engagement before submitting attendance.');

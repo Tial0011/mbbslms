@@ -1,7 +1,11 @@
 import { loadTemplate, loadStyles } from '../../scripts/main.js';
 
-/** Shared dashboard layout. All values are inserted as text, never HTML. */
-export async function createDashboardShell({ eyebrow, heading, detailsTitle, details, sectionTitle, sectionText }) {
+/**
+ * Shared dashboard layout. All values are inserted as text, never HTML.
+ * Pass `sectionContent` (a Node) to replace the empty placeholder in the
+ * second card, e.g. the student lecture list.
+ */
+export async function createDashboardShell({ eyebrow, heading, detailsTitle, details, sectionTitle, sectionText = '', sectionContent = null }) {
   await loadStyles(new URL('./dashboard-shell.css', import.meta.url));
   const shell = await loadTemplate(new URL('./dashboard-shell.html', import.meta.url));
   const set = (key, value) => { shell.querySelector(`[data-${key}]`).textContent = value; };
@@ -10,7 +14,10 @@ export async function createDashboardShell({ eyebrow, heading, detailsTitle, det
   set('heading', heading);
   set('details-title', detailsTitle);
   set('section-title', sectionTitle);
-  set('section-text', sectionText);
+
+  const placeholder = shell.querySelector('[data-section-text]');
+  if (sectionContent) placeholder.replaceWith(sectionContent);
+  else placeholder.textContent = sectionText;
 
   for (const [term, value] of details) {
     const group = document.createElement('div');

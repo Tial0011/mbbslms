@@ -4,6 +4,7 @@ export const ROUTES = Object.freeze({
   login: '/pages/login/login.html',
   signup: '/pages/signup/signup.html',
   studentDashboard: '/pages/student/dashboard.html',
+  studentLecture: '/pages/student/lecture.html',
   lecturerDashboard: '/pages/lecturer/dashboard.html',
 });
 

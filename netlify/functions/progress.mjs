@@ -1,6 +1,7 @@
 import { FieldValue } from 'firebase-admin/firestore';
 import { db, requireIdentity } from './_shared/firebase.mjs';
 import { COURSE_ID, effectiveStatus, mergeIntervals, uniqueSeconds } from './_shared/domain.mjs';
+import { resolveAudioDuration } from './_shared/lectures.mjs';
 import { endpoint, HttpError, json, readJson, requireId } from './_shared/http.mjs';
 
 async function handler(request) {
@@ -19,8 +20,8 @@ async function handler(request) {
     || now < lecture.availableFrom.toMillis() || now >= lecture.availableUntil.toMillis()) {
     throw new HttpError(403, 'lecture_unavailable', 'This lecture is not available now.');
   }
-  const duration = Number(lecture.audio?.durationSeconds);
-  if (!Number.isFinite(duration) || duration <= 0) {
+  const duration = await resolveAudioDuration(lectureRef, lecture);
+  if (!duration) {
     throw new HttpError(503, 'duration_unavailable', 'Audio duration is not available for progress tracking.');
   }
   const incoming = input.intervals;
