@@ -1,2 +1,31 @@
 /* Student-only styles. Shared layout is in components/dashboard-shell. */
 body { background: var(--color-surface); }
+
+.lecture-list { display: grid; gap: 0.8rem; }
+.lecture-tile { display: grid; gap: 0.7rem; padding: 1rem 1.05rem; border: 1px solid #e2e7ef; border-radius: 11px; background: #fff; transition: border-color 0.15s, box-shadow 0.15s; }
+.lecture-tile:hover { border-color: #c4d2e6; box-shadow: 0 8px 20px rgb(12 31 69 / 0.07); }
+
+.lecture-tile__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem; }
+.lecture-tile__copy { min-width: 0; }
+.lecture-tile__eyebrow { margin: 0 0 0.2rem; color: #758197; font-size: 0.63rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; }
+.lecture-tile__title { margin: 0; color: #1b2f52; font-size: 1rem; line-height: 1.35; overflow-wrap: anywhere; }
+.lecture-tile__topic { margin: 0.2rem 0 0; color: #68748a; font-size: 0.79rem; }
+
+.lecture-tile__badge { flex: 0 0 auto; padding: 0.25rem 0.55rem; border: 1px solid var(--color-border); border-radius: 999px; color: #54627a; background: #f6f8fb; font-size: 0.68rem; font-weight: 750; white-space: nowrap; }
+.lecture-tile__badge.is-ready { border-color: #c9dbfb; color: #1c467f; background: #edf3fd; }
+.lecture-tile__badge.is-done { border-color: #b7e4c9; color: var(--color-success); background: var(--color-success-bg); }
+
+.lecture-tile__meta { display: flex; flex-wrap: wrap; gap: 0.3rem 0.6rem; color: #758197; font-size: 0.72rem; }
+.lecture-tile__fact { display: inline-flex; align-items: center; gap: 0.3rem; }
+.lecture-tile__fact + .lecture-tile__fact::before { content: "·"; color: #b3bccb; }
+
+.lecture-tile__track { height: 7px; overflow: hidden; border-radius: 999px; background: #e8edf4; }
+.lecture-tile__fill { display: block; width: 0; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #1c467f, #3f7ad6); }
+.lecture-tile__track[data-met="true"] .lecture-tile__fill { background: linear-gradient(90deg, #0e8a54, #34c07d); }
+.lecture-tile__label { margin: 0.4rem 0 0; color: #758197; font-size: 0.73rem; }
+
+.lecture-tile__open { justify-self: start; display: inline-flex; min-height: 36px; align-items: center; padding: 0.45rem 0.85rem; border-radius: 8px; color: #fff; background: var(--color-primary); font-size: 0.78rem; font-weight: 750; text-decoration: none; transition: background 0.15s; }
+.lecture-tile__open:hover { background: var(--color-primary-hover); }
+
+.lecture-empty { margin: 0; padding: 1.6rem 1rem; border: 1px dashed var(--color-border); border-radius: var(--radius-md); color: var(--color-muted); background: var(--color-surface); font-size: 0.85rem; text-align: center; }
+.lecture-empty__retry { margin-top: 0.8rem; padding: 0.45rem 0.9rem; border: 1px solid var(--color-primary); border-radius: 8px; color: var(--color-primary); background: #fff; font-size: 0.8rem; font-weight: 700; cursor: pointer; }
