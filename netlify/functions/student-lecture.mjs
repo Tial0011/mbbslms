@@ -1,4 +1,5 @@
 import { db, requireIdentity, timestampDate } from './_shared/firebase.mjs';
+import { createHash } from 'node:crypto';
 import { createPrivateMediaUrl } from './_shared/cloudinary.mjs';
 import { COURSE_ID, effectiveStatus, isAttendanceLive, uniqueSeconds } from './_shared/domain.mjs';
 import { ensureAudioDuration } from './_shared/lectures.mjs';
@@ -40,6 +41,9 @@ async function handler(request) {
         durationSeconds: lecture[key].durationSeconds,
         originalFilename: lecture[key].originalFilename || '',
         bytes: lecture[key].bytes || 0,
+        cacheVersion: key === 'audio'
+          ? createHash('sha256').update(String(lecture[key].assetId || lecture[key].publicId)).digest('hex')
+          : undefined,
       };
     }
   }

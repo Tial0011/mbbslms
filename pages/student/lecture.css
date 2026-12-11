@@ -41,6 +41,10 @@
 .student-audio__status { min-height: 1.3rem; margin-top: .65rem; color: #68768e; font-size: .71rem; line-height: 1.45; }
 .student-audio__status.is-error { color: #a1261f; }
 .student-audio__status.is-success { color: #087143; }
+.student-audio__download { margin-top: .5rem; color: #53627a; font-size: .68rem; line-height: 1.45; }
+.student-audio__download.is-pending { color: #80530c; }
+.student-audio__download.is-error { color: #a1261f; }
+.student-audio__download.is-success { color: #087143; }
 .student-audio__network { margin-top: .55rem; padding: .5rem .65rem; border-radius: 7px; color: #53627a; background: #f3f6fa; font-size: .68rem; line-height: 1.45; }
 .student-audio__network.is-pending { color: #80530c; background: #fff7e5; }
 .student-audio__network.is-error { color: #a1261f; background: #fff1f0; }

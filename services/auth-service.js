@@ -6,6 +6,7 @@ import {
 import { auth } from './firebase.js';
 import { createStudentProfile } from './profile-service.js';
 import { appError } from './errors.js';
+import { clearStudentAudioCopies } from './student-audio-cache.js';
 
 /** Resolves with the signed-in user (or null) once the saved session is restored. */
 export async function getCurrentUser() {
@@ -35,7 +36,16 @@ export async function login(email, password) {
   return user;
 }
 
-export const logout = () => signOut(auth);
+export async function logout() {
+  const uid = auth.currentUser?.uid;
+  await signOut(auth);
+  if (!uid) return;
+  try {
+    await clearStudentAudioCopies(uid);
+  } catch (error) {
+    console.error('Could not clear offline lecture audio after sign-out:', error);
+  }
+}
 
 export async function resetPassword(email) {
   try {

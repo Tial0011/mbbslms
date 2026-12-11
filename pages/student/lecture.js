@@ -2,6 +2,7 @@ import { createNotice } from '../../components/notice/notice.js';
 import { requireRole } from '../../scripts/guard.js';
 import { ROUTES } from '../../scripts/router.js';
 import { logout } from '../../services/auth-service.js';
+import { getStudentAudioCopy, saveStudentAudioCopy } from '../../services/student-audio-cache.js';
 import {
   getStudentLecture,
   getStudentMediaUrl,
@@ -147,7 +148,8 @@ function renderLecture(initialLecture) {
   );
   const media = el('audio', 'student-audio');
   media.preload = 'metadata';
-  media.src = lecture.audio?.url || '';
+  let streamAudioUrl = lecture.audio?.url || '';
+  media.src = streamAudioUrl;
   media.setAttribute('aria-label', `Audio recording for ${lecture.title}`);
   media.setAttribute('playsinline', '');
   const controls = el('div', 'student-audio__controls');
@@ -212,9 +214,12 @@ function renderLecture(initialLecture) {
     ? 'Ready to play. Your confirmed unique listening progress is saved as you go.'
     : 'Audio duration is unavailable, so listening progress cannot be confirmed yet.');
   status.setAttribute('role', 'status');
+  const offlineAudioStatus = el('p', 'student-audio__download', 'Checking for an offline audio copy…');
+  offlineAudioStatus.setAttribute('role', 'status');
+  offlineAudioStatus.setAttribute('aria-live', 'polite');
   const syncStatus = el('p', 'student-audio__network', 'Checking saved progress…');
   syncStatus.setAttribute('role', 'status');
-  audioCard.append(audioFile, media, seek, times, controls, volumeLabel, status, syncStatus);
+  audioCard.append(audioFile, media, seek, times, controls, volumeLabel, status, offlineAudioStatus, syncStatus);
 
   const progressCard = el('section', 'student-learning-card');
   progressCard.append(el('h2', '', 'Listening progress'));
@@ -330,9 +335,16 @@ function renderLecture(initialLecture) {
   let previousPosition = null;
   let previousClock = null;
   let tracking = false;
+  let changingAudioSource = false;
   let isSeeking = false;
   let restorePosition = null;
   let metadataLoaded = false;
+  let activeAudioSource = 'stream';
+  let cachedAudioBlob = null;
+  let cachedAudioObjectUrl = null;
+  let audioDownloadPromise = null;
+  const audioCacheVersion = lecture.audio?.cacheVersion
+    || `${lecture.audio?.format || ''}:${lecture.audio?.bytes || 0}:${lecture.audio?.durationSeconds || 0}:${lecture.audio?.originalFilename || ''}`;
   const mediaExpiries = {
     audio: Date.parse(lecture.expiresAt),
     video: Date.parse(lecture.expiresAt),
@@ -509,6 +521,202 @@ function renderLecture(initialLecture) {
     dockPlay.setAttribute('aria-label', label);
   }
 
+  function setOfflineAudioStatus(message, kind = '') {
+    offlineAudioStatus.textContent = message;
+    offlineAudioStatus.className = `student-audio__download${kind ? ` is-${kind}` : ''}`;
+  }
+
+  async function useCachedAudio({ resumePlayback = false } = {}) {
+    if (activeAudioSource === 'cached') return true;
+    const copy = cachedAudioBlob
+      ? { blob: cachedAudioBlob }
+      : await getStudentAudioCopy(user.uid, lecture.id, audioCacheVersion);
+    if (!copy?.blob) return false;
+    cachedAudioBlob = copy.blob;
+
+    const resumeAt = Number(media.currentTime) || Number(restorePosition) || 0;
+    const shouldResume = resumePlayback || !media.paused;
+    changingAudioSource = true;
+    if (!media.paused) media.pause();
+    await flushCollected();
+    const objectUrl = URL.createObjectURL(cachedAudioBlob);
+    const previousObjectUrl = cachedAudioObjectUrl;
+    const previousSource = activeAudioSource;
+    activeAudioSource = 'cached';
+
+    try {
+      await new Promise((resolve, reject) => {
+        let timeout;
+        const cleanup = () => {
+          window.clearTimeout(timeout);
+          media.removeEventListener('loadedmetadata', onLoaded);
+          media.removeEventListener('error', onError);
+        };
+        const onLoaded = () => {
+          cleanup();
+          resolve();
+        };
+        const onError = () => {
+          cleanup();
+          reject(new Error('The saved audio copy could not be opened.'));
+        };
+        media.addEventListener('loadedmetadata', onLoaded);
+        media.addEventListener('error', onError);
+        timeout = window.setTimeout(() => {
+          cleanup();
+          reject(new Error('The saved audio copy took too long to open.'));
+        }, 30000);
+        media.src = objectUrl;
+        media.load();
+      });
+      cachedAudioObjectUrl = objectUrl;
+      if (previousObjectUrl) URL.revokeObjectURL(previousObjectUrl);
+      if (resumeAt > 0) media.currentTime = Math.min(resumeAt, media.duration || resumeAt);
+    } catch (error) {
+      activeAudioSource = previousSource;
+      changingAudioSource = true;
+      URL.revokeObjectURL(objectUrl);
+      if (resumeAt > 0) {
+        media.addEventListener('loadedmetadata', () => {
+          media.currentTime = Math.min(resumeAt, media.duration || resumeAt);
+        }, { once: true });
+      }
+      media.src = streamAudioUrl;
+      media.load();
+      changingAudioSource = false;
+      throw error;
+    }
+    changingAudioSource = false;
+    setOfflineAudioStatus('Audio is saved on this device for offline playback.', 'success');
+    if (shouldResume) await media.play();
+    return true;
+  }
+
+  async function useStreamingAudio({ resumePlayback = false } = {}) {
+    if (activeAudioSource === 'stream') return true;
+    if (!navigator.onLine) return false;
+    const resumeAt = Number(media.currentTime) || 0;
+    const shouldResume = resumePlayback || !media.paused;
+    let downloadUrl = streamAudioUrl;
+    if (Date.now() >= mediaExpiries.audio - 15000) {
+      const refreshed = await getStudentMediaUrl(lecture.id, 'audio');
+      mediaExpiries.audio = Date.parse(refreshed.expiresAt);
+      streamAudioUrl = refreshed.url;
+      downloadUrl = refreshed.url;
+    }
+
+    changingAudioSource = true;
+    if (!media.paused) media.pause();
+    await flushCollected();
+    const previousObjectUrl = cachedAudioObjectUrl;
+    activeAudioSource = 'stream';
+    try {
+      await new Promise((resolve, reject) => {
+        let timeout;
+        const cleanup = () => {
+          window.clearTimeout(timeout);
+          media.removeEventListener('loadedmetadata', onLoaded);
+          media.removeEventListener('error', onError);
+        };
+        const onLoaded = () => {
+          cleanup();
+          resolve();
+        };
+        const onError = () => {
+          cleanup();
+          reject(new Error('The streaming audio could not be restored.'));
+        };
+        media.addEventListener('loadedmetadata', onLoaded);
+        media.addEventListener('error', onError);
+        timeout = window.setTimeout(() => {
+          cleanup();
+          reject(new Error('The streaming audio is taking too long to respond.'));
+        }, 30000);
+        media.src = downloadUrl;
+        media.load();
+      });
+    } catch (error) {
+      activeAudioSource = 'cached';
+      changingAudioSource = true;
+      if (previousObjectUrl) {
+        media.src = previousObjectUrl;
+        media.load();
+      }
+      changingAudioSource = false;
+      throw error;
+    }
+    cachedAudioObjectUrl = null;
+    if (previousObjectUrl) URL.revokeObjectURL(previousObjectUrl);
+    if (resumeAt > 0) media.currentTime = Math.min(resumeAt, media.duration || resumeAt);
+    changingAudioSource = false;
+    setOfflineAudioStatus('Using the streaming audio. An offline copy remains saved on this device.', 'success');
+    if (shouldResume) await media.play();
+    return true;
+  }
+
+  async function downloadAudioForOffline() {
+    if (!streamAudioUrl) {
+      setOfflineAudioStatus('There is no audio file to save for offline playback.', 'error');
+      return;
+    }
+    if (audioDownloadPromise) return audioDownloadPromise;
+    audioDownloadPromise = (async () => {
+      const cached = await getStudentAudioCopy(user.uid, lecture.id, audioCacheVersion);
+      if (cached?.blob) {
+        cachedAudioBlob = cached.blob;
+        setOfflineAudioStatus('Audio is saved on this device for offline playback.', 'success');
+        if (media.paused && activeAudioSource === 'stream') {
+          await useCachedAudio();
+        }
+        return;
+      }
+      if (!navigator.onLine) {
+        setOfflineAudioStatus('Connect to the internet once to save audio for offline playback.', 'pending');
+        return;
+      }
+      const expectedBytes = Number(lecture.audio?.bytes) || 0;
+      const storage = navigator.storage;
+      if (expectedBytes > 0 && storage?.estimate) {
+        const estimate = await storage.estimate();
+        const freeBytes = Number(estimate.quota) - Number(estimate.usage || 0);
+        if (Number.isFinite(freeBytes) && freeBytes < expectedBytes * 1.1) {
+          setOfflineAudioStatus('There may not be enough free device storage for this audio. Streaming is still available.', 'error');
+          return;
+        }
+      }
+      setOfflineAudioStatus('Downloading an offline copy in the background. Playback and listening tracking continue.', 'pending');
+      let downloadUrl = streamAudioUrl;
+      if (Date.now() >= mediaExpiries.audio - 15000) {
+        const refreshed = await getStudentMediaUrl(lecture.id, 'audio');
+        mediaExpiries.audio = Date.parse(refreshed.expiresAt);
+        streamAudioUrl = refreshed.url;
+        downloadUrl = refreshed.url;
+      }
+      const response = await fetch(downloadUrl, { cache: 'no-store', priority: 'low' });
+      if (!response.ok || response.type === 'opaque') {
+        throw new Error('The audio host did not allow an offline copy to be saved.');
+      }
+      const blob = await response.blob();
+      if (!blob.size) throw new Error('The downloaded audio file was empty.');
+      await saveStudentAudioCopy(user.uid, lecture.id, audioCacheVersion, blob);
+      cachedAudioBlob = blob;
+      setOfflineAudioStatus('Audio is saved on this device for offline playback.', 'success');
+      if (media.paused && activeAudioSource === 'stream') {
+        await useCachedAudio();
+      }
+    })();
+    try {
+      await audioDownloadPromise;
+    } catch (error) {
+      const reason = error.name === 'QuotaExceededError'
+        ? 'Device storage is full; streaming is still available.'
+        : 'The offline copy could not be saved; streaming is still available.';
+      setOfflineAudioStatus(`${reason} Reopen this lecture while online to retry.`, 'error');
+    } finally {
+      audioDownloadPromise = null;
+    }
+  }
+
   async function refreshAudioLink() {
     if (audioRecoveryPromise) return audioRecoveryPromise;
     if (!navigator.onLine) throw new Error('You’re offline. Reconnect, then tap play to reload the audio.');
@@ -537,8 +745,11 @@ function renderLecture(initialLecture) {
       }, 30000);
       getStudentMediaUrl(lecture.id, 'audio').then((response) => {
         mediaExpiries.audio = Date.parse(response.expiresAt);
-        media.src = response.url;
-        media.load();
+        streamAudioUrl = response.url;
+        if (activeAudioSource === 'stream') {
+          media.src = response.url;
+          media.load();
+        }
       }).catch((error) => {
         cleanup();
         reject(error);
@@ -559,12 +770,20 @@ function renderLecture(initialLecture) {
       media.pause();
       return;
     }
-    if (!navigator.onLine) {
+    if (!navigator.onLine && activeAudioSource !== 'cached') {
+      try {
+        if (await useCachedAudio()) {
+          await media.play();
+          return;
+        }
+      } catch (error) {
+        status.textContent = error.message || 'The saved audio copy could not be opened.';
+      }
       status.textContent = 'You’re offline. Reconnect to stream the lecture audio.';
       status.classList.add('is-error');
       return;
     }
-    if (Date.now() >= mediaExpiries.audio - 15000) {
+    if (activeAudioSource === 'stream' && Date.now() >= mediaExpiries.audio - 15000) {
       try {
         await refreshAudioLink();
       } catch (error) {
@@ -643,9 +862,10 @@ function renderLecture(initialLecture) {
     previousPosition = null;
     previousClock = null;
     setPlayButtonState(false);
-    if (!media.ended && !media.error) {
+    if (!media.ended && !media.error && !changingAudioSource) {
       status.textContent = 'Paused. Listening progress is saved; resume whenever you’re ready.';
       void flushCollected();
+      if (!cachedAudioBlob) void downloadAudioForOffline();
     }
   });
   media.addEventListener('seeking', () => {
@@ -668,9 +888,31 @@ function renderLecture(initialLecture) {
     void flushCollected();
   });
   media.addEventListener('error', async () => {
+    if (changingAudioSource) return;
+    const shouldResume = tracking || !media.paused;
     tracking = false;
     setPlayButtonState(false);
     void flushCollected();
+    if (activeAudioSource === 'stream' && cachedAudioBlob
+      && (!navigator.onLine || media.error?.code === 2)) {
+      try {
+        if (await useCachedAudio({ resumePlayback: shouldResume })) return;
+      } catch (error) {
+        status.textContent = error.message || 'The saved audio copy could not be opened.';
+      }
+    }
+    if (activeAudioSource === 'cached') {
+      if (navigator.onLine) {
+        try {
+          if (await useStreamingAudio({ resumePlayback: shouldResume })) return;
+        } catch (error) {
+          status.textContent = error.message || 'The streaming audio could not be restored.';
+        }
+      }
+      status.textContent = 'The saved audio copy could not be played. Reconnect and retry the stream.';
+      status.classList.add('is-error');
+      return;
+    }
     if (!navigator.onLine) {
       status.textContent = 'You’re offline. Listening progress is saved on this device; reconnect to resume audio.';
       status.classList.add('is-error');
@@ -785,14 +1027,30 @@ function renderLecture(initialLecture) {
   window.addEventListener('online', () => {
     setSyncMessage('Connection restored. Syncing listening progress…', 'pending');
     void syncPending(true);
-    if (media.error) {
+    if (media.error && activeAudioSource === 'stream') {
       void refreshAudioLink().catch((error) => {
         status.textContent = error.message || 'Connection restored, but the audio still needs a retry.';
         status.classList.add('is-error');
       });
     }
+    if (!cachedAudioBlob) void downloadAudioForOffline();
   });
-  window.addEventListener('offline', () => setSyncMessage('Offline: listening progress will sync when you reconnect.', 'pending'));
+  window.addEventListener('offline', async () => {
+    setSyncMessage('Offline: listening progress will sync when you reconnect.', 'pending');
+    if (activeAudioSource !== 'stream') return;
+    const shouldResume = tracking || !media.paused;
+    try {
+      if (await useCachedAudio({ resumePlayback: shouldResume })) {
+        status.textContent = shouldResume
+          ? 'Continuing from the saved offline audio. Listening progress is still being recorded.'
+          : 'Saved offline audio is ready. Listening progress will be recorded when you play.';
+      } else {
+        setOfflineAudioStatus('The offline audio copy is not ready yet. Reconnect to finish saving it.', 'pending');
+      }
+    } catch (error) {
+      setOfflineAudioStatus(error.message || 'The saved audio copy could not be opened.', 'error');
+    }
+  });
   window.addEventListener('pagehide', () => {
     void flushCollected({ forceSync: true }).then(() => syncPending(true));
   });
@@ -803,6 +1061,7 @@ function renderLecture(initialLecture) {
     window.clearInterval(attendanceTimer);
     audioDockObserver?.disconnect();
     audioDock.remove();
+    if (cachedAudioObjectUrl) URL.revokeObjectURL(cachedAudioObjectUrl);
     document.removeEventListener('fullscreenchange', updateAudioDockVisibility);
     window.removeEventListener('scroll', updateAudioPanelVisibility);
     window.removeEventListener('resize', updateAudioPanelVisibility);
@@ -812,6 +1071,7 @@ function renderLecture(initialLecture) {
   void loadLocalProgress();
   app.replaceChildren(page);
   updateAudioPanelVisibility();
+  void downloadAudioForOffline();
 }
 
 function durationLabel(seconds) {
