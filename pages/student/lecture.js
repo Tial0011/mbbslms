@@ -179,6 +179,12 @@ function renderLecture(initialLecture) {
   const currentTime = el('span', '', '0:00');
   const totalTime = el('span', '', '—:—');
   times.append(currentTime, totalTime);
+  const audioTimeline = el('div', 'student-audio__timeline');
+  audioTimeline.append(
+    seek,
+    times,
+    el('p', 'student-audio__seek-hint', 'After choosing a slide above, drag this timeline to the matching part of the recording.'),
+  );
   const volumeLabel = el('label', 'student-audio__volume');
   volumeLabel.append(el('span', '', 'Volume'));
   const volume = el('input');
@@ -219,7 +225,7 @@ function renderLecture(initialLecture) {
   offlineAudioStatus.setAttribute('aria-live', 'polite');
   const syncStatus = el('p', 'student-audio__network', 'Checking saved progress…');
   syncStatus.setAttribute('role', 'status');
-  audioCard.append(audioFile, media, seek, times, controls, volumeLabel, status, offlineAudioStatus, syncStatus);
+  audioCard.append(audioFile, media, audioTimeline, controls, volumeLabel, status, offlineAudioStatus, syncStatus);
 
   const progressCard = el('section', 'student-learning-card');
   progressCard.append(el('h2', '', 'Listening progress'));
@@ -269,10 +275,10 @@ function renderLecture(initialLecture) {
   const studyIntro = el('div', 'student-study-card__intro');
   studyIntro.append(
     el('h2', '', 'Study with audio and slides'),
-    el('p', '', 'Keep the recording beside your slides and seek to the lecturer’s explanation as you move through the presentation.'),
+    el('p', '', 'Slides come first on phones and tablets. Choose a slide, then use the recording timeline below to find the lecturer’s explanation.'),
   );
   const studyLayout = el('div', 'student-study-layout');
-  studyLayout.append(audioCard, slidesCard);
+  studyLayout.append(slidesCard, audioCard);
   studyCard.append(studyIntro, studyLayout);
   page.insertBefore(studyCard, columns);
   if (lecture.video?.url) {
@@ -1004,7 +1010,9 @@ function renderLecture(initialLecture) {
 
   let audioPanelVisible = true;
   const updateAudioDockVisibility = () => {
-    audioDock.hidden = audioPanelVisible || Boolean(document.fullscreenElement);
+    const showDock = !audioPanelVisible && !document.fullscreenElement;
+    audioDock.hidden = !showDock;
+    document.body.classList.toggle('has-student-audio-dock', showDock);
   };
   let audioDockObserver;
   const updateAudioPanelVisibility = () => {
@@ -1061,6 +1069,7 @@ function renderLecture(initialLecture) {
     window.clearInterval(attendanceTimer);
     audioDockObserver?.disconnect();
     audioDock.remove();
+    document.body.classList.remove('has-student-audio-dock');
     if (cachedAudioObjectUrl) URL.revokeObjectURL(cachedAudioObjectUrl);
     document.removeEventListener('fullscreenchange', updateAudioDockVisibility);
     window.removeEventListener('scroll', updateAudioPanelVisibility);
@@ -1141,9 +1150,16 @@ function createSlideViewer(slides) {
   const retry = el('button', 'student-button student-button--secondary student-slide-retry', 'Retry slides');
   retry.type = 'button';
   retry.hidden = true;
+  const pageScrubber = el('input', 'student-slide-scrubber');
+  pageScrubber.type = 'range';
+  pageScrubber.min = '1';
+  pageScrubber.max = '1';
+  pageScrubber.value = '1';
+  pageScrubber.disabled = true;
+  pageScrubber.setAttribute('aria-label', 'Choose slide');
   canvasWrap.append(canvas, status, retry);
-  viewer.append(toolbar, canvasWrap);
-  const controls = { viewer, canvas, canvasWrap, status, label, previous, next, zoomOut, zoomIn, zoomLabel, fullscreen, retry };
+  viewer.append(toolbar, canvasWrap, pageScrubber);
+  const controls = { viewer, canvas, canvasWrap, status, label, previous, next, zoomOut, zoomIn, zoomLabel, fullscreen, retry, pageScrubber };
   retry.addEventListener('click', async () => {
     retry.disabled = true;
     status.hidden = false;
@@ -1162,7 +1178,7 @@ function createSlideViewer(slides) {
 }
 
 async function renderPdf(source, controls) {
-  const { viewer, canvas, canvasWrap, status, label, previous, next, zoomOut, zoomIn, zoomLabel, fullscreen, retry } = controls;
+  const { viewer, canvas, canvasWrap, status, label, previous, next, zoomOut, zoomIn, zoomLabel, fullscreen, retry, pageScrubber } = controls;
   retry.hidden = true;
   status.hidden = false;
   status.classList.remove('is-error');
@@ -1197,6 +1213,7 @@ async function renderPdf(source, controls) {
       next.disabled = true;
       zoomOut.disabled = true;
       zoomIn.disabled = true;
+      pageScrubber.disabled = true;
       try {
         const page = await pdf.getPage(pageNumber);
         const base = page.getViewport({ scale: 1 });
@@ -1221,7 +1238,11 @@ async function renderPdf(source, controls) {
         });
         await renderTask.promise;
         label.textContent = `Page ${pageNumber} of ${pdf.numPages}`;
+        pageScrubber.max = String(pdf.numPages);
+        pageScrubber.value = String(pageNumber);
+        pageScrubber.disabled = pdf.numPages <= 1;
         zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
+        viewer.classList.toggle('student-slide-viewer--zoomed', zoom > 1);
         status.hidden = true;
       } catch (error) {
         if (error?.name !== 'RenderingCancelledException') {
@@ -1245,6 +1266,11 @@ async function renderPdf(source, controls) {
     };
     previous.addEventListener('click', () => { pageNumber = Math.max(1, pageNumber - 1); status.hidden = false; void update(); });
     next.addEventListener('click', () => { pageNumber = Math.min(pdf.numPages, pageNumber + 1); status.hidden = false; void update(); });
+    pageScrubber.addEventListener('change', () => {
+      pageNumber = Math.max(1, Math.min(pdf.numPages, Number(pageScrubber.value)));
+      status.hidden = false;
+      void update();
+    });
     zoomOut.addEventListener('click', () => { zoom = Math.max(.75, zoom - .25); status.hidden = false; void update(); });
     zoomIn.addEventListener('click', () => { zoom = Math.min(3, zoom + .25); status.hidden = false; void update(); });
     fullscreen.addEventListener('click', async () => {
