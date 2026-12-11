@@ -9,14 +9,23 @@ import { createButton, setLoading } from '../button/button.js';
  *   onSubmit(values) -> Promise (throw to show an error)
  */
 export async function createAuthCard({
-  title, subtitle, fields, submitLabel, busyLabel, footer, extra, validate, onSubmit, describeError,
+  title, subtitle, titleLevel = 1, fields, submitLabel, busyLabel, footer, extra, validate, onSubmit, describeError,
 }) {
   await loadStyles(new URL('./auth-card.css', import.meta.url));
   const card = await loadTemplate(new URL('./auth-card.html', import.meta.url));
   const form = card.querySelector('[data-form]');
   const status = card.querySelector('[data-status]');
 
-  card.querySelector('[data-title]').textContent = title;
+  const titleElement = card.querySelector('[data-title]');
+  if (titleLevel === 2) {
+    const heading = document.createElement('h2');
+    heading.className = titleElement.className;
+    heading.dataset.title = '';
+    titleElement.replaceWith(heading);
+    heading.textContent = title;
+  } else {
+    titleElement.textContent = title;
+  }
   card.querySelector('[data-subtitle]').textContent = subtitle;
 
   for (const field of fields) form.append(await createInputField(field));

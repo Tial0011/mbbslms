@@ -11,6 +11,10 @@ a { color: var(--color-primary); }
 .link-button--outline { background: var(--color-white); color: var(--color-primary); }
 
 [hidden] { display: none !important; }
-.loader { display: grid; justify-items: center; gap: var(--space-3); padding-block: var(--space-6); color: var(--color-muted); }
-.loader::before { content: ""; width: 2rem; height: 2rem; border: 3px solid var(--color-border); border-top-color: var(--color-primary); border-radius: 50%; animation: spin 0.8s linear infinite; }
+.loader { display: grid; min-height: 100vh; align-content: center; justify-items: center; gap: var(--space-4); padding: var(--space-6); color: var(--color-muted); text-align: center; }
+.loader::before { box-sizing: border-box; content: ""; width: 3.1rem; height: 3.1rem; border: 4px solid #e7edf6; border-top-color: #1d4e91; border-right-color: #84a8df; border-radius: 50%; background: white; box-shadow: 0 7px 22px rgb(29 78 145 / .14); animation: spin 0.85s cubic-bezier(.5, .15, .5, .85) infinite; }
+.lecturer-main .loader { min-height: calc(100vh - 83px); }
 @keyframes spin { to { transform: rotate(360deg); } }
+@media (max-width: 760px) {
+  .lecturer-main .loader { min-height: calc(100vh - 72px); }
+}

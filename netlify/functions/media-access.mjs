@@ -19,13 +19,12 @@ async function handler(request) {
   const lecture = snapshot.data();
   const now = Date.now();
   const isLecturer = identity.profile.role === 'lecturer';
-  if (!isLecturer && (effectiveStatus(lecture, now) !== 'published'
-    || now < lecture.availableFrom.toMillis() || now >= lecture.availableUntil.toMillis())) {
+  if (!isLecturer && effectiveStatus(lecture) !== 'published') {
     throw new HttpError(403, 'lecture_unavailable', 'This lecture is not available now.');
   }
   const asset = lecture[kind];
   if (!asset) throw new HttpError(404, 'media_not_found', 'This lecture has no file of that type.');
-  const limit = mediaUrlExpiryMs(isLecturer, now, lecture.availableUntil.toMillis());
+  const limit = mediaUrlExpiryMs(isLecturer, now);
   const expiresAt = Math.floor(limit / 1000);
   return json({ url: createPrivateMediaUrl(asset, expiresAt), expiresAt: new Date(expiresAt * 1000).toISOString() });
 }

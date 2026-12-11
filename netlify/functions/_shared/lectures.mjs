@@ -27,10 +27,10 @@ export async function validateLectureInput(input) {
   const title = requireString(input.title, 'Lecture title', 120);
   const topic = requireString(input.topic, 'Topic', 120);
   const description = requireString(input.description, 'Short description', 2000);
-  const availableFrom = requireDate(input.availableFrom, 'Availability start');
-  const availableUntil = requireDate(input.availableUntil, 'Availability closing time');
+  const availableFrom = requireDate(input.availableFrom, 'Attendance opening time');
+  const availableUntil = requireDate(input.availableUntil, 'Attendance closing time');
   if (availableUntil <= availableFrom) {
-    throw new HttpError(400, 'invalid_input', 'The closing time must be after the start time.');
+    throw new HttpError(400, 'invalid_input', 'Attendance must close after it opens.');
   }
   const threshold = Number(input.minEngagementPercent);
   if (!Number.isInteger(threshold) || threshold < 1 || threshold > 100) {
@@ -53,6 +53,20 @@ export async function validateLectureInput(input) {
     slides,
     video,
   };
+}
+
+export async function ensureAudioDuration(lectureRef, lecture) {
+  const savedDuration = Number(lecture.audio?.durationSeconds);
+  if (Number.isFinite(savedDuration) && savedDuration > 0) return savedDuration;
+
+  const verifiedAudio = await verifyLectureMedia('audio', lecture.audio);
+  const duration = Number(verifiedAudio.durationSeconds);
+  if (!Number.isFinite(duration) || duration <= 0) {
+    throw new HttpError(503, 'duration_unavailable', 'Cloudinary did not provide the audio duration. Ask the lecturer to re-save this recording.');
+  }
+  await lectureRef.update({ 'audio.durationSeconds': duration });
+  lecture.audio = { ...lecture.audio, durationSeconds: duration };
+  return duration;
 }
 
 export function mediaAssets(lecture) {

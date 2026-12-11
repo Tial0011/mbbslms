@@ -8,7 +8,7 @@ await import('./build.js');
 
 const dist = fileURLToPath(new URL('../dist', import.meta.url));
 const TYPES = {
-  '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript',
+  '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript',
   '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.woff2': 'font/woff2',
 };
 const PORT = process.env.PORT || 8000;

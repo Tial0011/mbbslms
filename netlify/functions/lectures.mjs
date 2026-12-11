@@ -22,10 +22,8 @@ async function lectureCounts(lectureId, registeredStudentIds) {
 
 async function handler(request) {
   const identity = await requireIdentity(request, ['lecturer']);
-  const now = Date.now();
 
   if (request.method === 'GET') {
-    await ensureCourse();
     const lectureId = new URL(request.url).searchParams.get('lectureId');
     if (lectureId) {
       requireId(lectureId, 'Lecture ID');
@@ -38,7 +36,7 @@ async function handler(request) {
       }
       const lecture = snapshot.data();
       const registeredStudentIds = new Set(studentsSnapshot.docs.map((doc) => doc.id));
-      return json({ lecture: { ...serializeLecture(snapshot.id, lecture, effectiveStatus(lecture, now)), ...await lectureCounts(snapshot.id, registeredStudentIds) } });
+      return json({ lecture: { ...serializeLecture(snapshot.id, lecture, effectiveStatus(lecture)), ...await lectureCounts(snapshot.id, registeredStudentIds) } });
     }
 
     const [snapshot, studentsSnapshot] = await Promise.all([
@@ -49,7 +47,7 @@ async function handler(request) {
     const lectures = await Promise.all(snapshot.docs.map(async (doc) => {
       const lecture = doc.data();
       return {
-        ...serializeLecture(doc.id, lecture, effectiveStatus(lecture, now)),
+        ...serializeLecture(doc.id, lecture, effectiveStatus(lecture)),
         ...await lectureCounts(doc.id, registeredStudentIds),
       };
     }));
@@ -89,11 +87,8 @@ async function handler(request) {
 
     if (input.action === 'publish') {
       const nowDate = new Date();
-      if (current.availableUntil.toDate() <= nowDate) {
-        throw new HttpError(400, 'invalid_availability', 'The closing time has passed. Update availability before publishing.');
-      }
       await ref.update({
-        status: effectiveStatus({ ...current, publishedAt: Timestamp.fromDate(nowDate) }, nowDate.getTime()),
+        status: effectiveStatus({ ...current, publishedAt: Timestamp.fromDate(nowDate) }),
         publishedAt: Timestamp.fromDate(nowDate),
         updatedAt: FieldValue.serverTimestamp(),
       });
@@ -112,7 +107,7 @@ async function handler(request) {
       };
       await ref.update({
         ...validated,
-        status: effectiveStatus(updated, Date.now()),
+        status: effectiveStatus(updated),
         updatedAt: FieldValue.serverTimestamp(),
       });
       const currentIds = new Set(mediaAssets(validated).map((asset) => asset.publicId));

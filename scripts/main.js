@@ -1,8 +1,7 @@
 /**
- * Shared component helpers, plus the landing page entry point.
+ * Shared helpers for loading component templates and styles.
  * Components import loadTemplate/loadStyles from here.
  */
-import { mountNavbar } from '../components/navbar/navbar.js';
 
 const templates = new Map();
 const styles = new Map();
@@ -33,9 +32,4 @@ export function loadStyles(url) {
     }));
   }
   return styles.get(key);
-}
-
-// Run the landing page code only on the landing page.
-if (['/', '/index.html'].includes(window.location.pathname)) {
-  mountNavbar('#navbar');
 }

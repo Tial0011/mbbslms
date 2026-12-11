@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { v2 as cloudinary } from 'cloudinary';
 import { deleteLectureMedia, verifyLectureMedia } from '../netlify/functions/_shared/cloudinary.mjs';
+import { ensureAudioDuration } from '../netlify/functions/_shared/lectures.mjs';
 
 const CLOUDINARY_ENV = ['CLOUDINARY_CLOUD_NAME', 'CLOUDINARY_API_KEY', 'CLOUDINARY_API_SECRET'];
 
@@ -42,6 +43,42 @@ test('media verification looks up raw PPTX uploads by asset ID and validates the
     assert.deepEqual(resourceArgs, [assetId]);
     assert.equal(asset.resourceType, 'raw');
     assert.equal(asset.format, 'pptx');
+  } finally {
+    cloudinary.api.resource_by_asset_id = originalResourceByAssetId;
+    restoreEnv();
+  }
+});
+
+test('audio duration verification requests media metadata and backfills existing lectures', async () => {
+  const restoreEnv = setTestCloudinaryEnv();
+  const originalResourceByAssetId = cloudinary.api.resource_by_asset_id;
+  const assetId = 'audio-asset-test';
+  const publicId = 'mbbslms/lectures/audio-test';
+  let resourceArgs;
+  let savedFields;
+  cloudinary.api.resource_by_asset_id = (...args) => {
+    resourceArgs = args;
+    return Promise.resolve({
+      asset_id: assetId,
+      public_id: publicId,
+      resource_type: 'video',
+      type: 'private',
+      format: 'mp3',
+      bytes: 42,
+      secure_url: 'https://res.cloudinary.com/test-cloud/video/private/audio-test.mp3',
+      duration: 123.5,
+    });
+  };
+
+  const lecture = {
+    audio: { assetId, publicId, resourceType: 'video' },
+  };
+  try {
+    const duration = await ensureAudioDuration({ update: async (fields) => { savedFields = fields; } }, lecture);
+    assert.deepEqual(resourceArgs, [assetId, { media_metadata: true }]);
+    assert.equal(duration, 123.5);
+    assert.deepEqual(savedFields, { 'audio.durationSeconds': 123.5 });
+    assert.equal(lecture.audio.durationSeconds, 123.5);
   } finally {
     cloudinary.api.resource_by_asset_id = originalResourceByAssetId;
     restoreEnv();

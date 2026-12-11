@@ -1,9 +1,10 @@
 /** Central list of page paths. Role protection lives in scripts/guard.js. */
 export const ROUTES = Object.freeze({
   home: '/',
-  login: '/pages/login/login.html',
-  signup: '/pages/signup/signup.html',
+  login: '/?auth=login',
+  signup: '/?auth=signup',
   studentDashboard: '/pages/student/dashboard.html',
+  studentLecture: '/pages/student/lecture.html',
   lecturerDashboard: '/pages/lecturer/dashboard.html',
 });
 

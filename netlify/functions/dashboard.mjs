@@ -1,28 +1,33 @@
 import { db, requireIdentity, timestampDate } from './_shared/firebase.mjs';
 import { COURSE_ID, effectiveStatus } from './_shared/domain.mjs';
 import { endpoint, json } from './_shared/http.mjs';
-import { ensureCourse } from './_shared/lectures.mjs';
 
 function activityItem(type, label, date, detail) {
   return date ? { type, label, date: date.toISOString(), detail } : null;
 }
 
+async function count(query) {
+  const result = await query.count().get();
+  return result.data().count;
+}
+
 async function handler(request) {
   await requireIdentity(request, ['lecturer']);
-  await ensureCourse();
-  const [studentsSnapshot, lecturesSnapshot] = await Promise.all([
-    db.collection('users').where('role', '==', 'student').get(),
+  const studentQuery = db.collection('users').where('role', '==', 'student');
+  const [totalStudents, mbbsStudents, bdsStudents, recentStudents, lecturesSnapshot] = await Promise.all([
+    count(studentQuery),
+    count(studentQuery.where('department', '==', 'MBBS')),
+    count(studentQuery.where('department', '==', 'BDS')),
+    db.collection('users').orderBy('createdAt', 'desc').limit(6).get(),
     db.collection('lectures').where('courseId', '==', COURSE_ID).get(),
   ]);
 
-  let mbbsCount = 0;
-  let bdsCount = 0;
   const activity = [];
-  for (const student of studentsSnapshot.docs) {
+  for (const student of recentStudents.docs) {
     const data = student.data();
-    if (data.department === 'MBBS') mbbsCount += 1;
-    if (data.department === 'BDS') bdsCount += 1;
-    activity.push(activityItem('student', 'Student registered', timestampDate(data.createdAt), data.fullName));
+    if (data.role === 'student') {
+      activity.push(activityItem('student', 'Student registered', timestampDate(data.createdAt), data.fullName));
+    }
   }
 
   let publishedCount = 0;
@@ -34,21 +39,25 @@ async function handler(request) {
   let attendanceCount = 0;
   const lectures = [];
 
-  for (const doc of lecturesSnapshot.docs) {
+  await Promise.all(lecturesSnapshot.docs.map(async (doc) => {
     const data = doc.data();
     const status = effectiveStatus(data);
     if (data.publishedAt) publishedCount += 1;
     if (status === 'draft') draftCount += 1;
     if (status === 'scheduled') scheduledCount += 1;
     if (status === 'closed') closedCount += 1;
-    const [progress, attendance] = await Promise.all([
-      doc.ref.collection('progress').get(),
-      doc.ref.collection('attendance').get(),
+    const progressRef = doc.ref.collection('progress');
+    const attendanceRef = doc.ref.collection('attendance');
+    const [started, thresholdMet, attendanceTotal, recentAttendance] = await Promise.all([
+      count(progressRef),
+      count(progressRef.where('thresholdMetAt', '!=', null)),
+      count(attendanceRef),
+      attendanceRef.orderBy('submittedAt', 'desc').limit(5).get(),
     ]);
-    startedCount += progress.size;
-    thresholdCount += progress.docs.filter((item) => Boolean(item.data().thresholdMetAt)).length;
-    attendanceCount += attendance.size;
-    for (const item of attendance.docs) {
+    startedCount += started;
+    thresholdCount += thresholdMet;
+    attendanceCount += attendanceTotal;
+    for (const item of recentAttendance.docs) {
       const attendanceData = item.data();
       activity.push(activityItem('attendance', 'Attendance submitted', timestampDate(attendanceData.submittedAt), `${attendanceData.fullName || 'Student'} · ${data.title}`));
     }
@@ -59,14 +68,14 @@ async function handler(request) {
       data.title,
     ));
     lectures.push({ id: doc.id, title: data.title, status });
-  }
+  }));
 
   activity.sort((a, b) => (b?.date || '').localeCompare(a?.date || ''));
   return json({
     overview: {
-      totalStudents: studentsSnapshot.size,
-      mbbsStudents: mbbsCount,
-      bdsStudents: bdsCount,
+      totalStudents,
+      mbbsStudents,
+      bdsStudents,
       totalLectures: lecturesSnapshot.size,
       publishedLectures: publishedCount,
       draftLectures: draftCount,

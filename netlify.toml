@@ -11,13 +11,39 @@
 # Short addresses
 [[redirects]]
   from = "/login"
-  to = "/pages/login/login.html"
+  to = "/?auth=login"
   status = 302
+  force = true
 
 [[redirects]]
   from = "/signup"
-  to = "/pages/signup/signup.html"
+  to = "/?auth=signup"
   status = 302
+  force = true
+
+[[redirects]]
+  from = "/login.html"
+  to = "/?auth=login"
+  status = 302
+  force = true
+
+[[redirects]]
+  from = "/signup.html"
+  to = "/?auth=signup"
+  status = 302
+  force = true
+
+[[redirects]]
+  from = "/pages/login/login.html"
+  to = "/?auth=login"
+  status = 302
+  force = true
+
+[[redirects]]
+  from = "/pages/signup/signup.html"
+  to = "/?auth=signup"
+  status = 302
+  force = true
 
 [[headers]]
   for = "/*"

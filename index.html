@@ -3,23 +3,33 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>PHS LMS</title>
+  <title>PHS LMS | Physiology Learning Portal</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/styles/variables.css">
   <link rel="stylesheet" href="/styles/reset.css">
   <link rel="stylesheet" href="/styles/global.css">
+  <link rel="stylesheet" href="/pages/home/home.css">
 </head>
-<body>
-  <!-- Landing page. The navbar component is mounted here by main.js -->
-  <div id="navbar"></div>
-  <main class="container hero">
-    <h1>Physiology Learning Portal</h1>
-    <p class="muted">A three-week PHS lecture project for 200-level MBBS and BDS students.</p>
-    <div class="hero__actions">
-      <a class="link-button" data-route="login" href="/pages/login/login.html">Log in</a>
-      <a class="link-button link-button--outline" data-route="signup" href="/pages/signup/signup.html">Student sign up</a>
-    </div>
-  </main>
-  <script type="module" src="/scripts/main.js"></script>
+<body class="landing-page">
+  <div class="landing-hero">
+    <header>
+      <div id="navbar"></div>
+    </header>
+    <main class="landing-layout container">
+      <section class="landing-copy" aria-labelledby="landing-title">
+        <p class="landing-live"><span aria-hidden="true"></span> PHS learning portal</p>
+        <p class="landing-eyebrow">200 level · MBBS &amp; BDS</p>
+        <h1 id="landing-title">Your Physiology Portal</h1>
+        <p class="landing-intro">Your home for the next few PHS lectures, with recordings, slides, study resources and attendance all in one place.</p>
+      </section>
+      <section class="landing-login" id="sign-in" aria-label="Sign in or create a PHS LMS account">
+        <div id="landing-login"><div class="loader" role="status">Loading sign-in…</div></div>
+      </section>
+    </main>
+  </div>
+  <footer class="landing-footer">
+    <p>PHS LMS · Your home for the next few physiology lectures</p>
+  </footer>
+  <script type="module" src="/pages/home/home.js"></script>
 </body>
 </html>

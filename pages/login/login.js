@@ -1,5 +1,3 @@
-import { mountNavbar } from '../../components/navbar/navbar.js';
-import { mountAuthLayout } from '../../components/auth-layout/auth-layout.js';
 import { createAuthCard } from '../../components/auth-card/auth-card.js';
 import { createNotice } from '../../components/notice/notice.js';
 import { getCurrentUser, login, logout, resetPassword } from '../../services/auth-service.js';
@@ -8,13 +6,10 @@ import { validateLogin, isEmail } from '../../services/validation.js';
 import { friendlyError } from '../../services/errors.js';
 import { ROUTES, dashboardFor, redirect } from '../../scripts/router.js';
 
-await mountNavbar('#navbar');
-const content = await mountAuthLayout('#app');
-
 const signOutAndReload = async () => { await logout(); window.location.reload(); };
 
 /** Send a signed-in user to their dashboard, or explain why we can't. */
-async function enter(user) {
+async function enter(user, content) {
   const signOutAction = { label: 'Log out', secondary: true, onClick: signOutAndReload };
   let notice;
   try {
@@ -42,20 +37,21 @@ async function enter(user) {
   content.replaceChildren(await createNotice(notice));
 }
 
-async function showForm() {
+async function showForm(content, titleLevel) {
   const card = await createAuthCard({
     title: 'Welcome back',
-    subtitle: 'Log in to continue.',
+    titleLevel,
+    subtitle: 'Enter your email and password to continue.',
     fields: [
       { name: 'email', label: 'Email address', type: 'email', autocomplete: 'email' },
       { name: 'password', label: 'Password', type: 'password', autocomplete: 'current-password' },
     ],
-    submitLabel: 'Log in',
-    busyLabel: 'Logging in…',
+    submitLabel: 'Sign in',
+    busyLabel: 'Signing in…',
     footer: { text: 'New student?', linkText: 'Create an account', href: ROUTES.signup },
     validate: validateLogin,
     describeError: friendlyError,
-    onSubmit: async ({ email, password }) => enter(await login(email, password)),
+    onSubmit: async ({ email, password }) => enter(await login(email, password), content),
     extra: {
       label: 'Forgot password?',
       onClick: async ({ form, setErrors, setStatus }) => {
@@ -75,5 +71,7 @@ async function showForm() {
   content.replaceChildren(card.element);
 }
 
-const user = await getCurrentUser();
-await (user ? enter(user) : showForm());
+export async function mountLogin(content, { titleLevel = 1 } = {}) {
+  const user = await getCurrentUser();
+  await (user ? enter(user, content) : showForm(content, titleLevel));
+}

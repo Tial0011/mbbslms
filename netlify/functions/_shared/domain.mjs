@@ -1,12 +1,19 @@
 export const COURSE_ID = 'phs-physiology';
 
-export function effectiveStatus(lecture, now = Date.now()) {
-  if (!lecture.publishedAt) return 'draft';
+export function effectiveStatus(lecture) {
+  return lecture.publishedAt ? 'published' : 'draft';
+}
+
+export function isAttendanceLive(lecture, now = Date.now()) {
   const start = toMillis(lecture.availableFrom);
   const end = toMillis(lecture.availableUntil);
-  if (start === null || end === null || now < start) return 'scheduled';
-  if (now >= end) return 'closed';
-  return 'published';
+  return start !== null && end !== null && now >= start && now < end;
+}
+
+export function engagementState(progress, attendance) {
+  if (attendance) return 'attendance';
+  if (!progress?.startedAt) return null;
+  return progress.thresholdMetAt ? 'threshold' : 'started';
 }
 
 function toMillis(value) {
@@ -37,6 +44,15 @@ export function mergeIntervals(existing, incoming, durationSeconds) {
 
 export function uniqueSeconds(intervals) {
   return intervals.reduce((total, interval) => total + interval.end - interval.start, 0);
+}
+
+export function studentProgressStatus(progress, attendanceRecorded, durationSeconds, thresholdPercent) {
+  if (attendanceRecorded) return 'attendance_recorded';
+  const unique = Number(progress?.uniqueSeconds || 0);
+  const duration = Number(durationSeconds);
+  if (duration > 0 && unique >= duration) return 'completed';
+  if (duration > 0 && unique / duration * 100 >= Number(thresholdPercent)) return 'attendance_eligible';
+  return progress?.started ? 'in_progress' : 'not_started';
 }
 
 export function countNotStartedStudents(studentIds, startedStudentIds) {

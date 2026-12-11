@@ -3,7 +3,7 @@
  * environment variables (Netlify) or .env (your computer). Server secrets are
  * never copied into the published site.
  */
-import { cp, rm, writeFile, readFile } from 'node:fs/promises';
+import { cp, mkdir, rm, writeFile, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -36,6 +36,12 @@ if (missing.length) {
 
 await rm(dist, { recursive: true, force: true });
 for (const name of PUBLIC) await cp(join(root, name), join(dist, name), { recursive: true });
+const pdfjs = join(root, 'node_modules', 'pdfjs-dist');
+const pdfjsDist = join(dist, 'vendor', 'pdfjs');
+await mkdir(pdfjsDist, { recursive: true });
+await cp(join(pdfjs, 'build', 'pdf.mjs'), join(pdfjsDist, 'pdf.mjs'), { recursive: true });
+await cp(join(pdfjs, 'build', 'pdf.worker.mjs'), join(pdfjsDist, 'pdf.worker.mjs'), { recursive: true });
+await cp(join(pdfjs, 'LICENSE'), join(pdfjsDist, 'LICENSE'));
 await rm(join(dist, 'services', 'README.md'), { force: true });
 
 const config = Object.fromEntries(Object.entries(VARS).map(([key, name]) => [key, env[name]]));

@@ -4,7 +4,7 @@ A lightweight LMS for a three-week Physiology (PHS) lecture project for
 200-level MBBS and BDS students. Plain HTML, CSS and JavaScript (ES Modules).
 No frontend framework. Node dependencies are used for Netlify Functions.
 
-**Status:** Step 3 (lecturer dashboard, lecture management and server functions).
+**Status:** Step 4 (student and lecturer learning workflows).
 
 **First-time setup and deployment: see [SETUP.md](SETUP.md).**
 
@@ -15,14 +15,14 @@ No frontend framework. Node dependencies are used for Netlify Functions.
 
 Needs `.env` (copy `.env.example`). The static preview does not run Netlify
 Functions; use `netlify dev` with the server environment variables configured
-to exercise the protected lecturer API locally.
+to exercise protected student and lecturer APIs locally.
 
 ## Structure
 
 | Path | Purpose |
 |---|---|
 | index.html | Landing page |
-| pages/ | Login, signup, student and lecturer dashboards |
+| pages/ | Shared home/login/signup landing page, student and lecturer dashboards |
 | components/ | Reusable UI (HTML, CSS, JS each) |
 | scripts/ | Component loaders, page paths, role guard |
 | services/ | Firebase authentication and database logic |
@@ -39,9 +39,19 @@ to exercise the protected lecturer API locally.
   in the same atomic write as the profile.
 - Course, lecture, progress and attendance documents deny direct browser access. Netlify
   Functions use Firebase Admin after checking the caller's role.
-- Cloudinary uploads are signed server-side and assets are private. Availability and
-  attendance thresholds are checked by the server.
-- Student playback UI is intentionally not part of this milestone.
+- Cloudinary uploads are signed server-side and assets are private. Published lecture
+  materials remain available to students; attendance windows and engagement thresholds
+  are checked by the server when attendance is submitted.
+- Student dashboard and lecture APIs return only the authenticated student's progress
+  and attendance records. Draft lectures are not exposed to students.
+- Listening intervals are merged and counted on the server; IndexedDB preserves queued
+  intervals and playback position for retry after connectivity returns. Browser playback
+  reports cannot prove attention or prevent a technically capable user from fabricating
+  client events; server-calculated engagement is not proctoring.
+- Student notifications are derived from published lectures, attendance windows and
+  submitted records. They are in-app reminders, not persisted/read-tracked push alerts.
+- PDF slides have an in-browser viewer. PowerPoint files use a download fallback because
+  browsers do not render them consistently.
 
 ## Conventions
 

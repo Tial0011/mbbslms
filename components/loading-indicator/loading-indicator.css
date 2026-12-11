@@ -1,6 +1,9 @@
-.loading-indicator { display: grid; min-height: 130px; align-content: center; justify-items: center; gap: .75rem; color: #68748a; font-size: .85rem; }
-.loading-indicator__spinner { width: 2rem; height: 2rem; border: 3px solid #dce3ed; border-top-color: #17356d; border-radius: 50%; animation: loading-indicator-spin .8s linear infinite; }
+.loading-indicator { display: grid; min-height: max(240px, calc(100vh - 250px)); place-content: center; justify-items: center; gap: 1rem; color: #445875; font-size: .88rem; text-align: center; }
+.loading-indicator > span:last-child { padding: .55rem 1rem; border: 1px solid #e1e8f2; border-radius: 999px; background: rgb(255 255 255 / .9); box-shadow: 0 5px 18px rgb(22 48 88 / .07); }
+.loading-indicator__spinner { position: relative; width: 3.1rem; height: 3.1rem; border: 4px solid #e7edf6; border-top-color: #1d4e91; border-right-color: #84a8df; border-radius: 50%; background: white; box-shadow: 0 7px 22px rgb(29 78 145 / .14); animation: loading-indicator-spin .85s cubic-bezier(.5, .15, .5, .85) infinite; }
+.loading-indicator__spinner::after { position: absolute; inset: .48rem; border: 2px solid #eef2f8; border-bottom-color: #6389c1; border-radius: 50%; content: ""; animation: loading-indicator-spin 1.5s linear infinite reverse; }
+.dialog__body .loading-indicator { min-height: 180px; }
 @keyframes loading-indicator-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
-  .loading-indicator__spinner { animation-duration: 2s; }
+  .loading-indicator__spinner, .loading-indicator__spinner::after { animation-duration: 2.5s; }
 }

@@ -72,7 +72,9 @@ export async function verifyLectureMedia(kind, submitted) {
   config();
   let asset;
   try {
-    asset = await cloudinary.api.resource_by_asset_id(submitted.assetId);
+    asset = kind === 'audio'
+      ? await cloudinary.api.resource_by_asset_id(submitted.assetId, { media_metadata: true })
+      : await cloudinary.api.resource_by_asset_id(submitted.assetId);
   } catch (error) {
     const details = cloudinaryErrorDetails(error);
     if (details.status === 404) throw new HttpError(400, 'invalid_media', `The uploaded ${kind} file could not be found in Cloudinary.`);

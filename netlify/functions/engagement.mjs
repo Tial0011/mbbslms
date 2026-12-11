@@ -1,5 +1,5 @@
 import { db, requireIdentity, timestampDate } from './_shared/firebase.mjs';
-import { COURSE_ID } from './_shared/domain.mjs';
+import { COURSE_ID, engagementState } from './_shared/domain.mjs';
 import { endpoint, HttpError, json, requireId } from './_shared/http.mjs';
 
 async function handler(request) {
@@ -34,14 +34,14 @@ async function handler(request) {
       engagementPercent: Number(progress?.engagementPercent || 0),
       thresholdMetAt: timestampDate(progress?.thresholdMetAt)?.toISOString() || null,
       attendanceAt: timestampDate(attendance?.submittedAt)?.toISOString() || null,
-      state: attendance ? 'attendance' : progress?.thresholdMetAt ? 'threshold' : progress ? 'started' : 'not-started',
+      state: engagementState(progress, attendance),
     };
-  }).sort((a, b) => a.fullName.localeCompare(b.fullName));
+  }).filter((student) => student.state !== null)
+    .sort((a, b) => a.fullName.localeCompare(b.fullName));
   return json({
     lecture: { id: lectureId, title: lectureSnapshot.data().title, minEngagementPercent: lectureSnapshot.data().minEngagementPercent },
     summary: {
-      notStarted: students.filter((student) => student.state === 'not-started').length,
-      started: students.filter((student) => student.state !== 'not-started').length,
+      started: students.filter((student) => student.startedAt).length,
       thresholdMet: students.filter((student) => student.thresholdMetAt).length,
       attendanceSubmitted: students.filter((student) => student.attendanceAt).length,
     },

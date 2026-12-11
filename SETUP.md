@@ -59,6 +59,15 @@ No indexes or collections need creating. The app creates them.
    `npm.cmd run dev` and open http://localhost:8000. Re-run the dev command
    after editing files.
 
+> **Do not use VS Code Live Server for this project.** It serves the source
+> folder on port 5500, but `services/firebase-config.js` is generated only in
+> `dist/` during the build. Use `npm.cmd run dev`, which builds the site and
+> serves `dist/` on port 8000.
+
+For local login, lecture, attendance and progress API testing, use `netlify dev`
+instead. It runs Netlify Functions as well as the site; keep your `.env` private
+and ensure the server-only Firebase Admin and Cloudinary values are set.
+
 These four values are public identifiers, not passwords. The browser never
 needs a service-account key. Step G configures a server-only key for Netlify
 Functions; never put it in browser JavaScript or commit it.
@@ -113,7 +122,8 @@ Done by hand on purpose: no code in the website is able to create a lecturer.
 **E4. Deploy**
 Click **Deploy**. If you added variables after a first failed build, go to
 **Deploys > Trigger deploy > Deploy project**. Your address looks like
-`https://your-name.netlify.app`, with `/login` and `/signup` as shortcuts.
+`https://your-name.netlify.app`. The home, `/login` and `/signup` paths use the
+same landing page, with the login or registration form selected as appropriate.
 
 *Without GitHub:* the Netlify Drop upload deploys only static files. Use the
 Netlify CLI steps in section G to deploy Functions as well.
@@ -233,7 +243,7 @@ From the project directory:
 ### G6. Firestore data created by the functions
 
 - `courses/phs-physiology`: the shared PHS course record (`courseId`, `title`,
-  `code`, `createdAt`). The dashboard creates it on first use if it is absent.
+  `code`, `createdAt`). The first lecture creation creates it if it is absent.
 - `lectures/{lectureId}`: `courseId`, `title`, `topic`, `description`,
   `status`, `publishedAt`, `availableFrom`, `availableUntil`,
   `minEngagementPercent`, `audio`, `slides`, `video`, `createdBy`,
@@ -251,14 +261,38 @@ From the project directory:
 - Existing `users/{uid}` and `matricNumbers/{normalizedNumber}` documents are
   unchanged. Lecturer directory/profile access is read-only through the API.
 
-Function responses calculate the effective status from `publishedAt` and the
-availability timestamps: no `publishedAt` means Draft; before the start time
-means Scheduled; during `availableFrom <= now < availableUntil` means
-Published; after closing means Closed. The stored status value does not update
-just because time passes. A student gets no lecture metadata or private media
-URL outside that window.
+Function responses treat a lecture as published when `publishedAt` is set;
+unpublished drafts stay hidden. Published lecture materials remain available
+before and after the attendance window. The `availableFrom` and
+`availableUntil` timestamps control only when a student can submit attendance.
+Short-lived private media links are issued only for published lectures.
 
-### G7. Test the lecturer milestone
+### G7. Firestore free-tier capacity for 300 students
+
+Firestore's free quota for one database is 50,000 document reads and 20,000
+writes per day, plus 1 GiB stored data and 10 GiB monthly outbound transfer.
+Daily quotas reset around midnight Pacific time. See
+[Firestore pricing](https://firebase.google.com/docs/firestore/pricing).
+
+The student player persists progress locally every 12 seconds but now sends
+progress to Firestore no more often than every two minutes while online. At
+300 students listening for up to 30 minutes each per day, that is about 4,500
+progress writes and 13,500 reads daily (each progress request reads the
+student profile, lecture, and existing progress record). A first dashboard
+load for three lectures is about 3,300 more reads across all students,
+including the browser's role check.
+The lecturer overview now uses aggregate counts instead of loading every
+progress and attendance document, and refreshes automatically no more than
+every 15 minutes. This leaves headroom under the daily free limits for normal
+attendance submissions, sign-ins, and occasional reports.
+
+These are estimates, not quota guarantees. Extra dashboard opens, longer
+listening sessions, reports, media bandwidth, and other Firebase products add
+usage. Check **Firebase console > Usage and billing** during the course, and
+keep listening below 30 minutes per student per day on average if the project
+must remain within the free Firestore quota.
+
+### G8. Test the lecturer milestone
 
 - [ ] Open the lecturer dashboard while signed out; it redirects to login.
 - [ ] Sign in as a student and open the lecturer URL; it redirects to the student dashboard.
@@ -267,23 +301,31 @@ URL outside that window.
 - [ ] Upload PPT/PPTX slides and confirm the preview offers a download instead of assuming browser rendering.
 - [ ] Add optional video, edit lecture details, and confirm the replacement upload works.
 - [ ] Preview a draft and publish it; confirm a future lecture is Scheduled and an active lecture is Published.
-- [ ] Confirm the student lecture API denies access before the start and after the close time; confirm unpublishing denies access immediately.
+- [ ] Confirm the student lecture API allows published materials outside the attendance window and denies drafts/unpublished lectures; attendance submission is still denied outside its window.
 - [ ] Confirm the lecturer can filter attendance by lecture, name/matric number, and MBBS/BDS, then export the filtered CSV.
 - [ ] Confirm the directory search/filter works and has no edit controls.
 - [ ] Test all views at phone width and confirm the sidebar opens/closes.
 - [ ] Confirm direct browser Firestore reads/writes for lectures, progress and attendance are denied.
 
-Student playback is intentionally not built in this milestone. The server
-stores merged unique audio intervals and only records attendance after the
-configured threshold is met, but interval data reported by a browser cannot
-prove that a student listened attentively. The student playback integration
-and end-to-end threshold/attendance test belong to the next milestone.
+### G9. Test the student milestone
+
+- [ ] Sign in as a student and confirm the dashboard shows only published PHS lectures, the student's own progress and attendance, and the correct profile.
+- [ ] Open a lecture and confirm audio, PDF slides, optional video, and the PPT/PPTX download fallback work.
+- [ ] Play, pause, seek and replay audio; confirm only unique listened intervals count toward progress.
+- [ ] Go offline during playback, then reconnect; confirm queued progress syncs and the lecture resumes from its saved position.
+- [ ] Meet the configured listening threshold and submit attendance while its window is open; confirm repeated submissions remain idempotent.
+- [ ] Confirm published materials remain accessible after the attendance window closes but attendance can no longer be submitted.
+- [ ] Confirm a lecturer cannot use student APIs and a student cannot access another student's records or unpublished lectures.
+- [ ] Check the student dashboard and lecture page at phone width and with keyboard navigation.
+
+The server stores merged unique audio intervals and validates the threshold
+before recording attendance. However, interval data reported by a browser
+cannot prove that a student listened attentively; this is not proctoring.
 
 Cloudinary private download URLs are short-lived and the server issues them
-only after checking the lecture window. Cloudinary documents that private
+only for published lectures. Cloudinary documents that private
 download URLs are not CDN-cached and may use more bandwidth than public CDN
-delivery. The student playback experience should be tested against your
-Cloudinary plan before class use.
+delivery. Test student playback against your Cloudinary plan before class use.
 
 ## Before class registration day
 

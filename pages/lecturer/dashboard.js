@@ -18,6 +18,7 @@ const state = {
   viewContainers: {},
   overviewRefreshPromise: null,
   overviewRefreshFailed: false,
+  lastOverviewRefreshAt: 0,
   activeLectureId: '',
   editorId: '',
   editorLecture: null,
@@ -99,7 +100,7 @@ function buildShell() {
         </main>
       </div>
       <div class="toast" role="status" aria-live="polite" hidden></div>
-      <dialog class="content-dialog" id="preview-dialog" aria-labelledby="preview-title">
+      <dialog class="content-dialog content-dialog--preview" id="preview-dialog" aria-labelledby="preview-title">
         <div class="dialog__header"><div><p class="eyebrow">LECTURE PREVIEW</p><h2 id="preview-title">Lecture preview</h2></div><button class="icon-button" type="button" data-close-preview aria-label="Close preview">×</button></div>
         <div class="dialog__body" data-preview-body></div>
         <div class="dialog__footer" data-preview-footer></div>
@@ -188,6 +189,17 @@ function formatDate(value, options = {}) {
   }).format(date);
 }
 
+function attendanceWindowLabel(lecture, now = Date.now()) {
+  if (lecture.status !== 'published') return 'Attendance pending publication';
+  if (!lecture.availableFrom || !lecture.availableUntil) return 'Attendance window';
+  const start = new Date(lecture.availableFrom).getTime();
+  const end = new Date(lecture.availableUntil).getTime();
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return 'Attendance window';
+  if (now < start) return 'Attendance not live yet';
+  if (now >= end) return 'Attendance closed';
+  return 'Live attendance';
+}
+
 function formatBytes(bytes) {
   if (!Number.isFinite(bytes)) return '';
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
@@ -237,6 +249,7 @@ async function navigate(view, { refresh = false } = {}) {
       const result = await getOverview();
       state.overview = result.overview;
       state.lectures = result.lectures || [];
+      state.lastOverviewRefreshAt = Date.now();
       state.overviewRefreshFailed = false;
       renderOverview(container);
     } else if (view === 'lectures') {
@@ -262,8 +275,11 @@ async function navigate(view, { refresh = false } = {}) {
   }
 }
 
-async function refreshOverview() {
+async function refreshOverview({ force = false } = {}) {
   if (!state.overview || state.overviewRefreshPromise) return state.overviewRefreshPromise;
+  const now = Date.now();
+  if (!force && now - state.lastOverviewRefreshAt < 15 * 60 * 1000) return;
+  state.lastOverviewRefreshAt = now;
   state.overviewRefreshPromise = (async () => {
     try {
       const result = await getOverview();
@@ -337,7 +353,9 @@ function renderOverview(parent) {
     metricCard('Draft lectures', data.draftLectures || 0, 'Not yet published', 'D'),
   );
   const activityCard = el('section', 'panel activity-panel');
-  activityCard.append(sectionHeader('Recent activity', 'The latest student and lecture updates.'));
+  activityCard.append(sectionHeader('Recent activity', 'The latest student and lecture updates.', [
+    makeButton('Refresh overview', () => void refreshOverview({ force: true }), 'button button--secondary'),
+  ]));
   const activity = el('div', 'activity-list');
   const items = data.recentActivity || [];
   if (!items.length) activity.append(el('p', 'empty-inline', 'Activity will appear here as students register and lectures are managed.'));
@@ -377,17 +395,18 @@ function renderLectures(parent) {
     copy.append(el('p', 'lecture-card__eyebrow', 'PHS LECTURE'), el('h3', '', lecture.title), el('p', '', lecture.topic || 'No topic added'));
     heading.append(copy, statusBadge(lecture.status));
 
-    const availability = el('div', 'lecture-card__availability');
-    availability.append(
-      el('span', 'lecture-card__section-label', 'Availability'),
-      el('span', '', `Starts ${formatDate(lecture.availableFrom, { time: true })}`),
+    const attendanceWindow = el('div', 'lecture-card__availability');
+    const attendanceLabel = attendanceWindowLabel(lecture);
+    attendanceWindow.append(
+      el('span', `lecture-card__section-label${attendanceLabel === 'Live attendance' ? ' lecture-card__section-label--live' : ''}`, attendanceLabel),
+      el('span', '', `Opens ${formatDate(lecture.availableFrom, { time: true })}`),
       el('span', '', `Closes ${formatDate(lecture.availableUntil, { time: true })}`),
     );
 
     const stats = el('div', 'lecture-card__stats');
     for (const [label, value] of [
       ['Started', lecture.startedCount || 0],
-      ['Met threshold', lecture.thresholdCount || 0],
+      ['Marked attendance', lecture.attendanceCount || 0],
       ['Not started', lecture.notStartedCount || 0],
     ]) {
       const stat = el('div', 'lecture-stat');
@@ -406,9 +425,9 @@ function renderLectures(parent) {
     if (!needsPreview) actions.append(makeButton('Unpublish', () => changePublication(lecture), 'button button--secondary'));
     actions.append(makeButton('Delete', () => removeLecture(lecture), 'button button--danger-quiet'));
     if (needsPreview) {
-      actions.append(el('p', 'lecture-card__hint', 'Review the draft first. You can publish it from the preview; students will only access it during its availability period.'));
+      actions.append(el('p', 'lecture-card__hint', 'Review the draft first. Once published, students can access the materials anytime; attendance is limited to the period above.'));
     }
-    card.append(heading, availability, stats, actions);
+    card.append(heading, attendanceWindow, stats, actions);
     list.append(card);
   }
   section.append(workflow, list);
@@ -419,7 +438,7 @@ function lectureWorkflow(activeStep) {
   const steps = [
     ['Create', 'Add details and materials'],
     ['Preview', 'Review the saved draft'],
-    ['Publish', 'Make it available to students'],
+    ['Publish', 'Keep materials accessible'],
   ];
   const list = el('ol', 'lecture-workflow');
   list.setAttribute('aria-label', 'Lecture publishing steps');
@@ -480,22 +499,31 @@ function localDateInput(value, fallbackHours = 0) {
   return local.toISOString().slice(0, 16);
 }
 
+function matchingAttendanceDuration(startValue, endValue) {
+  const hours = (new Date(endValue).getTime() - new Date(startValue).getTime()) / (60 * 60 * 1000);
+  const preset = [1, 2, 3, 4, 6, 12, 24].find((value) => Math.abs(hours - value) < 1 / 60);
+  return preset ? String(preset) : 'custom';
+}
+
 function renderEditor(parent, lecture) {
   const section = el('section', 'page-stack');
-  section.append(sectionHeader(lecture ? 'Edit lecture' : 'Create a lecture', 'Add the lecture information, learning materials and availability settings.'));
+  section.append(sectionHeader(lecture ? 'Edit lecture' : 'Create a lecture', 'Add lecture details, learning materials and attendance settings.'));
   section.append(lectureWorkflow(0));
-  const notice = el('div', 'inline-notice', 'Your lecture stays a draft until you publish it. Save and preview it first; students can access a published lecture only during its availability period.');
+  const notice = el('div', 'inline-notice', 'Your lecture stays a draft until you publish it. Once published, students can access its materials anytime; attendance is available only during the scheduled window.');
   const form = el('form', 'panel lecture-form');
   form.noValidate = false;
   const info = el('div', 'form-section');
   info.append(el('h3', '', 'Lecture information'), el('p', 'form-section__intro', 'Give students a clear title and a short description.'));
   const title = makeInput('text', 'title', 'e.g. Introduction to cardiovascular physiology');
+  title.value = lecture?.title || '';
   title.required = true;
   title.maxLength = 120;
   const topic = makeInput('text', 'topic', 'e.g. Cardiac cycle');
+  topic.value = lecture?.topic || '';
   topic.required = true;
   topic.maxLength = 120;
   const description = makeTextarea('description', 'What will students learn in this lecture?');
+  description.value = lecture?.description || '';
   description.required = true;
   description.maxLength = 2000;
   info.append(makeField('Lecture title', title), makeField('Topic', topic), makeField('Short description', description, 'Up to 2,000 characters.'));
@@ -506,23 +534,56 @@ function renderEditor(parent, lecture) {
   for (const kind of ['audio', 'slides', 'video']) uploadGrid.append(createUploadCard(kind, state.editorAssets[kind]));
   materials.append(uploadGrid);
 
-  const availability = el('div', 'form-section');
-  availability.append(el('h3', '', 'Availability and engagement'), el('p', 'form-section__intro', 'Students can access a published lecture only between these times.'));
-  const dateGrid = el('div', 'form-grid');
+  const attendanceSettings = el('div', 'form-section');
+  attendanceSettings.append(el('h3', '', 'Attendance'), el('p', 'form-section__intro', 'Published lecture materials remain available to students. Set how long attendance stays open.'));
+  const dateGrid = el('div', 'form-grid attendance-grid');
   const start = makeInput('datetime-local', 'availableFrom');
   const end = makeInput('datetime-local', 'availableUntil');
   start.required = true;
   end.required = true;
   start.value = localDateInput(lecture?.availableFrom, 0);
-  end.value = localDateInput(lecture?.availableUntil, lecture ? 0 : 24 * 21);
-  dateGrid.append(makeField('Availability starts', start), makeField('Availability closes', end));
+  end.value = localDateInput(lecture?.availableUntil, lecture ? 0 : 2);
+  const duration = el('select', 'form-control');
+  duration.name = 'attendanceDurationHours';
+  duration.id = 'lecture-attendanceDurationHours';
+  for (const [value, label] of [
+    ['1', '1 hour'],
+    ['2', '2 hours'],
+    ['3', '3 hours'],
+    ['4', '4 hours'],
+    ['6', '6 hours'],
+    ['12', '12 hours'],
+    ['24', '24 hours'],
+    ['custom', 'Custom'],
+  ]) duration.append(new Option(label, value));
+  duration.value = lecture
+    ? matchingAttendanceDuration(start.value, end.value)
+    : '2';
+  const updateAttendanceEnd = () => {
+    const hours = Number(duration.value);
+    const startDate = new Date(start.value);
+    if (!Number.isFinite(hours) || Number.isNaN(startDate.getTime())) return;
+    end.value = localDateInput(new Date(startDate.getTime() + hours * 60 * 60 * 1000).toISOString());
+  };
+  duration.addEventListener('change', updateAttendanceEnd);
+  start.addEventListener('change', () => {
+    if (duration.value !== 'custom') updateAttendanceEnd();
+  });
+  end.addEventListener('change', () => {
+    duration.value = matchingAttendanceDuration(start.value, end.value);
+  });
+  dateGrid.append(
+    makeField('Attendance opens', start),
+    makeField('Duration', duration),
+    makeField('Attendance closes', end),
+  );
   const threshold = makeInput('number', 'minEngagementPercent');
   threshold.min = '1';
   threshold.max = '100';
   threshold.step = '1';
   threshold.required = true;
   threshold.value = String(lecture?.minEngagementPercent ?? 75);
-  availability.append(dateGrid, makeField('Minimum engagement threshold (%)', threshold, 'Default is 75%. This measures unique audio portions reported by the player; it does not prove attention.'));
+  attendanceSettings.append(dateGrid, makeField('Minimum engagement for attendance (%)', threshold, 'Default is 75%. Students must reach this unique-audio percentage before marking attendance.'));
 
   const footer = el('div', 'form-actions');
   const cancel = makeButton('Cancel', () => navigate('lectures'), 'button button--secondary');
@@ -540,7 +601,7 @@ function renderEditor(parent, lecture) {
   const save = el('button', 'button button--secondary', lecture ? 'Save changes' : 'Save draft');
   save.type = 'submit';
   footer.append(cancel, save, preview);
-  form.append(info, materials, availability, footer);
+  form.append(info, materials, attendanceSettings, footer);
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (!form.reportValidity()) return;
@@ -637,9 +698,9 @@ async function saveEditor(form) {
   const availableFrom = new Date(data.get('availableFrom'));
   const availableUntil = new Date(data.get('availableUntil'));
   if (Number.isNaN(availableFrom.getTime()) || Number.isNaN(availableUntil.getTime())) {
-    throw new Error('Enter both availability dates.');
+    throw new Error('Enter both attendance dates.');
   }
-  if (availableUntil <= availableFrom) throw new Error('The closing time must be after the start time.');
+  if (availableUntil <= availableFrom) throw new Error('Attendance must close after it opens.');
   if (!state.editorAssets.audio || !state.editorAssets.slides) {
     throw new Error('Upload the required audio recording and presentation slides before saving.');
   }
@@ -662,7 +723,7 @@ async function saveEditor(form) {
   state.lectures = (await listLectures()).lectures;
   invalidateLectureViews();
   delete state.viewContainers.overview;
-  void refreshOverview();
+  void refreshOverview({ force: true });
   return result;
 }
 
@@ -687,24 +748,7 @@ async function previewLecture(lecture) {
     const content = el('div', 'preview-content');
     if (canPublish) content.append(lectureWorkflow(1));
     content.append(el('p', 'eyebrow', lecture.topic), el('p', 'preview-description', lecture.description));
-    const audio = el('section', 'preview-material');
-    audio.append(el('h3', '', 'Audio recording'));
-    const audioPlayer = el('audio', 'media-player');
-    audioPlayer.controls = true;
-    audioPlayer.preload = 'metadata';
-    audioPlayer.src = media.audio;
-    audio.append(audioPlayer);
-    const slides = el('section', 'preview-material');
-    slides.append(el('h3', '', 'Presentation slides'));
-    if (lecture.slides.format === 'pdf') {
-      const frame = el('iframe', 'slides-frame');
-      frame.src = media.slides;
-      frame.title = 'PDF slide preview';
-      frame.loading = 'lazy';
-      slides.append(frame);
-    }
-    slides.append(createExternalLink(media.slides, lecture.slides.format === 'pdf' ? 'Open or download PDF' : `Download ${lecture.slides.format.toUpperCase()} slides`));
-    content.append(audio, slides);
+    content.append(createAudioPreview(lecture, media.audio), createSlidesPreview(lecture, media.slides));
     if (lecture.video && media.video) {
       const video = el('section', 'preview-material');
       video.append(el('h3', '', 'Optional lecture video'));
@@ -715,12 +759,17 @@ async function previewLecture(lecture) {
       video.append(player);
       content.append(video);
     }
-    const availability = el('div', 'preview-availability');
-    availability.append(el('strong', '', 'Availability'), el('span', '', `${formatDate(lecture.availableFrom, { time: true })} – ${formatDate(lecture.availableUntil, { time: true })}`), el('span', '', `Minimum engagement: ${lecture.minEngagementPercent}%`));
-    content.append(availability);
+    const attendance = el('div', 'preview-availability');
+    attendance.append(
+      el('strong', '', attendanceWindowLabel(lecture)),
+      el('span', '', `Attendance: ${formatDate(lecture.availableFrom, { time: true })} – ${formatDate(lecture.availableUntil, { time: true })}`),
+      el('span', '', `Minimum engagement to mark attendance: ${lecture.minEngagementPercent}%`),
+      el('span', '', 'Published learning materials remain available outside this attendance window.'),
+    );
+    content.append(attendance);
     if (canPublish) {
       const nextStep = el('div', 'preview-next-step');
-      nextStep.append(el('strong', '', 'Next: publish when ready'), el('span', '', 'Students will only be able to access this lecture during the availability period shown above.'));
+      nextStep.append(el('strong', '', 'Next: publish when ready'), el('span', '', 'Students can access the materials anytime after publishing. Attendance is limited to the window shown above.'));
       content.append(nextStep);
     }
     body.replaceChildren(content);
@@ -734,7 +783,7 @@ async function previewLecture(lecture) {
         try {
           await setLecturePublication(lecture.id, 'publish');
           dialog.close();
-          showToast('Lecture published. It will be available during its scheduled period.');
+          showToast('Lecture published. Students can access its materials anytime; attendance follows the scheduled window.');
           await refreshCurrentView(state.view === 'create' ? 'lectures' : state.view);
         } catch (error) {
           event.currentTarget.disabled = false;
@@ -748,19 +797,288 @@ async function previewLecture(lecture) {
   }
 }
 
-function createExternalLink(href, label) {
-  const link = el('a', 'text-link', label);
+function createExternalLink(href, label, className = 'text-link') {
+  const link = el('a', className, label);
   link.href = href;
   link.target = '_blank';
   link.rel = 'noopener noreferrer';
-  link.download = '';
   return link;
+}
+
+function createAudioPreview(lecture, source) {
+  const file = lecture.audio || {};
+  const section = el('section', 'preview-material preview-material--audio');
+  const heading = el('div', 'preview-material__heading');
+  const title = el('div', 'preview-material__title');
+  title.append(
+    el('h3', '', 'Audio recording'),
+    el('span', 'preview-material__subtitle', 'Listen to the recording before publishing.'),
+  );
+  const actions = el('div', 'preview-material__actions');
+  actions.append(
+    el('span', 'media-format-badge', String(file.format || 'audio').toUpperCase()),
+    createExternalLink(source, 'Open recording', 'button button--small button--secondary'),
+  );
+  heading.append(title, actions);
+
+  const player = el('div', 'audio-player');
+  const fileRow = el('div', 'audio-player__file');
+  fileRow.append(el('span', 'audio-player__icon', 'AUDIO'));
+  const fileDetails = el('div', 'audio-player__file-details');
+  fileDetails.append(
+    el('strong', '', file.originalFilename || `Lecture recording.${file.format || 'audio'}`),
+    el('span', '', [String(file.format || 'Audio').toUpperCase(), formatBytes(file.bytes)].filter(Boolean).join(' · ')),
+  );
+  fileRow.append(fileDetails);
+
+  const media = el('audio', 'audio-player__element');
+  media.hidden = true;
+  media.preload = 'metadata';
+  media.src = source;
+  media.setAttribute('aria-label', 'Lecture audio recording');
+
+  const controls = el('div', 'audio-player__controls');
+  const play = makeButton('▶', null, 'audio-player__play');
+  play.setAttribute('aria-label', 'Play audio');
+  const currentTime = el('span', 'audio-player__time', '0:00');
+  const duration = el('span', 'audio-player__time', '--:--');
+  const seek = el('input', 'audio-player__seek');
+  seek.type = 'range';
+  seek.min = '0';
+  seek.max = '1000';
+  seek.value = '0';
+  seek.disabled = true;
+  seek.setAttribute('aria-label', 'Audio position');
+  const speed = makeButton('1×', null, 'audio-player__speed');
+  speed.setAttribute('aria-label', 'Playback speed 1x');
+  const timeline = el('div', 'audio-player__timeline');
+  timeline.append(currentTime, seek, duration);
+  controls.append(play, timeline, speed);
+
+  const message = el('p', 'audio-player__message', 'Ready to play');
+  message.setAttribute('role', 'status');
+  let playbackRateIndex = 0;
+  const playbackRates = [1, 1.25, 1.5, 2];
+  const updatePlayButton = () => {
+    const playing = !media.paused;
+    play.textContent = playing ? 'Ⅱ' : '▶';
+    play.setAttribute('aria-label', playing ? 'Pause audio' : 'Play audio');
+  };
+  const updateTimeline = () => {
+    const percent = media.duration ? (media.currentTime / media.duration) * 100 : 0;
+    seek.value = String(Math.round(percent * 10));
+    seek.style.setProperty('--seek-progress', `${percent}%`);
+    currentTime.textContent = formatMediaTime(media.currentTime);
+  };
+
+  play.addEventListener('click', () => {
+    if (media.paused) {
+      media.play().catch(() => {
+        message.textContent = 'Playback could not start. Try opening the recording separately.';
+        message.classList.add('audio-player__message--error');
+      });
+    } else {
+      media.pause();
+    }
+  });
+  media.addEventListener('loadedmetadata', () => {
+    duration.textContent = formatMediaTime(media.duration);
+    seek.disabled = false;
+    message.textContent = 'Ready to play';
+  });
+  media.addEventListener('timeupdate', updateTimeline);
+  media.addEventListener('play', updatePlayButton);
+  media.addEventListener('pause', updatePlayButton);
+  media.addEventListener('ended', updatePlayButton);
+  media.addEventListener('error', () => {
+    message.textContent = 'The recording could not be loaded. Try opening it separately.';
+    message.classList.add('audio-player__message--error');
+    play.disabled = true;
+  });
+  seek.addEventListener('input', () => {
+    if (media.duration) media.currentTime = (Number(seek.value) / 1000) * media.duration;
+  });
+  speed.addEventListener('click', () => {
+    playbackRateIndex = (playbackRateIndex + 1) % playbackRates.length;
+    media.playbackRate = playbackRates[playbackRateIndex];
+    speed.textContent = `${media.playbackRate}×`;
+    speed.setAttribute('aria-label', `Playback speed ${media.playbackRate}x`);
+  });
+
+  player.append(fileRow, controls, message);
+  section.append(heading, player, media);
+  return section;
+}
+
+function createSlidesPreview(lecture, source) {
+  const file = lecture.slides || {};
+  const format = String(file.format || '').toLowerCase();
+  const section = el('section', 'preview-material preview-material--slides');
+  const heading = el('div', 'preview-material__heading');
+  const title = el('div', 'preview-material__title');
+  title.append(
+    el('h3', '', 'Presentation slides'),
+    el('span', 'preview-material__subtitle', file.originalFilename || `${format.toUpperCase()} lecture slides`),
+  );
+  const actions = el('div', 'preview-material__actions');
+  actions.append(
+    el('span', 'media-format-badge', format.toUpperCase() || 'SLIDES'),
+    createExternalLink(
+      source,
+      format === 'pdf' ? 'Open PDF in new tab' : `Download ${format.toUpperCase()} slides`,
+      'button button--small button--secondary',
+    ),
+  );
+  heading.append(title, actions);
+  section.append(heading);
+
+  if (format === 'pdf') {
+    const viewer = el('div', 'slides-viewer');
+    const toolbar = el('div', 'slides-viewer__toolbar');
+    const pageControls = el('div', 'slides-viewer__page-controls');
+    const previous = makeButton('‹', null, 'slides-viewer__control');
+    previous.setAttribute('aria-label', 'Previous slide');
+    previous.disabled = true;
+    const pageLabel = el('span', 'slides-viewer__page', 'Loading slides…');
+    const next = makeButton('›', null, 'slides-viewer__control');
+    next.setAttribute('aria-label', 'Next slide');
+    next.disabled = true;
+    pageControls.append(previous, pageLabel, next);
+    const zoomControls = el('div', 'slides-viewer__zoom-controls');
+    const zoomOut = makeButton('−', null, 'slides-viewer__control');
+    zoomOut.setAttribute('aria-label', 'Zoom out');
+    zoomOut.disabled = true;
+    const zoomLabel = el('span', 'slides-viewer__zoom', '100%');
+    const zoomIn = makeButton('+', null, 'slides-viewer__control');
+    zoomIn.setAttribute('aria-label', 'Zoom in');
+    zoomIn.disabled = true;
+    zoomControls.append(zoomOut, zoomLabel, zoomIn);
+    toolbar.append(pageControls, zoomControls);
+    const canvasWrap = el('div', 'slides-viewer__canvas-wrap');
+    const canvas = el('canvas', 'slides-viewer__canvas');
+    canvas.setAttribute('aria-label', 'Presentation slide');
+    const status = el('p', 'slides-viewer__status', 'Preparing slide preview…');
+    status.setAttribute('role', 'status');
+    canvasWrap.append(canvas, status);
+    viewer.append(toolbar, canvasWrap);
+    void renderPdfSlides(source, { canvas, canvasWrap, status, pageLabel, previous, next, zoomOut, zoomIn, zoomLabel });
+    section.append(viewer);
+  } else {
+    const fallback = el('div', 'slides-download-panel');
+    const details = el('div', 'slides-download-panel__details');
+    details.append(
+      el('strong', '', 'Open the presentation to review it'),
+      el('p', '', 'This file type cannot be previewed inside the browser. Download the slides to view them in your presentation app.'),
+    );
+    fallback.append(el('span', 'slides-download-panel__format', format.toUpperCase() || 'SLIDES'), details);
+    section.append(fallback);
+  }
+  return section;
+}
+
+async function renderPdfSlides(source, viewer) {
+  const { canvas, canvasWrap, status, pageLabel, previous, next, zoomOut, zoomIn, zoomLabel } = viewer;
+  const showError = (error) => {
+    console.error('PDF slide preview failed.', error);
+    status.hidden = false;
+    status.textContent = 'The PDF preview could not be rendered. Open the PDF in a new tab instead.';
+    status.classList.add('slides-viewer__status--error');
+    previous.disabled = true;
+    next.disabled = true;
+    zoomOut.disabled = true;
+    zoomIn.disabled = true;
+  };
+  try {
+    const { getDocument, GlobalWorkerOptions } = await import('/vendor/pdfjs/pdf.mjs');
+    GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/pdf.worker.mjs';
+    const loadingTask = getDocument({ url: source, disableRange: true, disableStream: true });
+    loadingTask.onProgress = ({ loaded, total }) => {
+      if (total) status.textContent = `Loading slides… ${Math.min(100, Math.round((loaded / total) * 100))}%`;
+    };
+    const pdf = await loadingTask.promise;
+    let pageNumber = 1;
+    let zoom = 1;
+    let renderTask;
+    let isRendering = false;
+    const renderPage = async () => {
+      if (isRendering) return;
+      isRendering = true;
+      previous.disabled = true;
+      next.disabled = true;
+      zoomOut.disabled = true;
+      zoomIn.disabled = true;
+      try {
+        const page = await pdf.getPage(pageNumber);
+        const baseViewport = page.getViewport({ scale: 1 });
+        const availableWidth = Math.max(280, canvasWrap.clientWidth - 40);
+        const fitScale = availableWidth / baseViewport.width;
+        const scale = fitScale * zoom;
+        const viewport = page.getViewport({ scale });
+        const pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
+        canvas.width = Math.floor(viewport.width * pixelRatio);
+        canvas.height = Math.floor(viewport.height * pixelRatio);
+        canvas.style.width = `${Math.floor(viewport.width)}px`;
+        canvas.style.height = `${Math.floor(viewport.height)}px`;
+        const context = canvas.getContext('2d');
+        renderTask = page.render({
+          canvasContext: context,
+          viewport,
+          transform: pixelRatio === 1 ? null : [pixelRatio, 0, 0, pixelRatio, 0, 0],
+        });
+        await renderTask.promise;
+        pageLabel.textContent = `Page ${pageNumber} of ${pdf.numPages}`;
+        zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
+        status.hidden = true;
+      } finally {
+        isRendering = false;
+        previous.disabled = pageNumber <= 1;
+        next.disabled = pageNumber >= pdf.numPages;
+        zoomOut.disabled = zoom <= 0.75;
+        zoomIn.disabled = zoom >= 2;
+      }
+    };
+    const changePage = async (delta) => {
+      pageNumber = Math.min(pdf.numPages, Math.max(1, pageNumber + delta));
+      status.hidden = false;
+      status.textContent = 'Rendering slide…';
+      await renderPage();
+    };
+    const runViewerAction = async (action) => {
+      try {
+        await action();
+      } catch (error) {
+        showError(error);
+      }
+    };
+    previous.addEventListener('click', () => void runViewerAction(() => changePage(-1)));
+    next.addEventListener('click', () => void runViewerAction(() => changePage(1)));
+    zoomOut.addEventListener('click', () => void runViewerAction(async () => {
+      zoom = Math.max(0.75, zoom - 0.25);
+      await renderPage();
+    }));
+    zoomIn.addEventListener('click', () => void runViewerAction(async () => {
+      zoom = Math.min(2, zoom + 0.25);
+      await renderPage();
+    }));
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    await renderPage();
+  } catch (error) {
+    showError(error);
+  }
+}
+
+function formatMediaTime(value) {
+  if (!Number.isFinite(value) || value < 0) return '--:--';
+  const totalSeconds = Math.floor(value);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = String(totalSeconds % 60).padStart(2, '0');
+  return `${minutes}:${seconds}`;
 }
 
 async function changePublication(lecture) {
   const action = lecture.status === 'draft' || lecture.status === 'closed' ? 'publish' : 'unpublish';
   const message = action === 'publish'
-    ? `Publish "${lecture.title}"? It will only be accessible during its configured availability period.`
+    ? `Publish "${lecture.title}"? Students can access its materials anytime; attendance is limited to the configured period.`
     : `Unpublish "${lecture.title}"? Students will no longer be able to access it.`;
   if (!window.confirm(message)) return;
   try {
@@ -787,18 +1105,18 @@ async function refreshCurrentView(view = state.view) {
   invalidateLectureViews();
   delete state.viewContainers.overview;
   await navigate(view, { refresh: true });
-  if (view !== 'overview') void refreshOverview();
+  if (view !== 'overview') void refreshOverview({ force: true });
 }
 
 function renderAttendance(parent) {
   const section = el('section', 'page-stack');
-  section.append(sectionHeader('Attendance', 'Review confirmed attendance submissions and export a report.'));
+  section.append(sectionHeader('Attendance register', 'Choose a lecture to review confirmed submissions, filter student records, or download a CSV report.'));
   if (!state.lectures.length) {
     section.append(emptyMessage('No lectures available', 'Create a lecture before attendance reports can be shown.'));
     parent.replaceChildren(section);
     return;
   }
-  const controls = el('div', 'report-controls panel');
+  const controls = el('div', 'report-controls attendance-controls panel');
   const select = el('select', 'form-control');
   select.setAttribute('aria-label', 'Select a lecture');
   select.append(new Option('Select a lecture', ''));
@@ -846,7 +1164,7 @@ function drawAttendance(parent, lectureTitle, rows, term, department) {
   const panel = el('div', 'panel table-panel');
   const counts = el('div', 'summary-strip');
   counts.append(
-    metricCard('Submitted', rows.length, lectureTitle, '✓'),
+    metricCard('Attendance marked', rows.length, lectureTitle, '✓'),
     metricCard('MBBS', rows.filter((row) => row.department === 'MBBS').length, 'Attendance submissions', 'M'),
     metricCard('BDS', rows.filter((row) => row.department === 'BDS').length, 'Attendance submissions', 'B'),
   );
@@ -858,7 +1176,9 @@ function drawAttendance(parent, lectureTitle, rows, term, department) {
   toolbar.append(exportButton);
   panel.append(toolbar);
   if (!filtered.length) {
-    panel.append(emptyMessage('No matching attendance', rows.length ? 'Try another search or department filter.' : 'Attendance is only recorded after the student reaches the required engagement threshold.'));
+    panel.append(rows.length
+      ? emptyMessage('No matching submissions', 'Try changing your search or department filter.')
+      : emptyMessage('No submissions yet', 'Confirmed records will appear here after students meet the engagement requirement and submit attendance.'));
     parent.replaceChildren(panel);
     return;
   }
@@ -950,18 +1270,23 @@ function renderStudents(parent) {
 
 function renderEngagement(parent, report) {
   const section = el('section', 'page-stack');
-  section.append(sectionHeader(report.lecture.title, `Individual progress against the ${report.lecture.minEngagementPercent}% unique-audio threshold.`, [
+  section.append(sectionHeader(report.lecture.title, `Student progress and attendance eligibility (${report.lecture.minEngagementPercent}% unique-audio requirement).`, [
     makeButton('Back to lectures', () => navigate('lectures'), 'button button--secondary'),
   ]));
   const summary = el('div', 'summary-strip');
   summary.append(
-    metricCard('Not started', report.summary.notStarted, 'Students', '0'),
     metricCard('Started', report.summary.started, 'Students', 'S'),
-    metricCard('Threshold met', report.summary.thresholdMet, 'Unique audio coverage', '✓'),
-    metricCard('Attendance submitted', report.summary.attendanceSubmitted, 'Confirmed records', 'A'),
+    metricCard('Attendance eligible', report.summary.thresholdMet, 'Requirement reached', '✓'),
+    metricCard('Marked attendance', report.summary.attendanceSubmitted, 'Confirmed records', 'A'),
   );
   const panel = el('div', 'panel table-panel');
   panel.append(summary);
+  if (!report.students.length) {
+    panel.append(emptyMessage('No students have started', 'Students will appear here after they begin listening to the lecture.'));
+    section.append(panel);
+    parent.replaceChildren(section);
+    return;
+  }
   const scroll = el('div', 'table-scroll');
   const table = el('table', 'data-table');
   const header = el('thead');
@@ -972,7 +1297,7 @@ function renderEngagement(parent, report) {
   for (const student of report.students) {
     const row = el('tr');
     const nameCell = el('td', 'lecture-cell');
-    nameCell.append(el('strong', '', student.fullName), el('span', '', student.startedAt ? `Started ${formatDate(student.startedAt, { time: true })}` : 'Not started'));
+    nameCell.append(el('strong', '', student.fullName), el('span', '', `Started ${formatDate(student.startedAt, { time: true })}`));
     const seconds = student.uniqueSeconds;
     const duration = student.durationSeconds;
     const progressText = duration ? `${Math.min(100, student.engagementPercent || Math.round(seconds / duration * 100))}%` : '—';
@@ -984,7 +1309,7 @@ function renderEngagement(parent, report) {
       el('td', '', progressText),
       (() => {
         const cell = el('td');
-        const label = ({ 'not-started': 'Not started', started: 'Started', threshold: 'Threshold met', attendance: 'Attendance' })[student.state];
+        const label = ({ started: 'Started', threshold: 'Attendance eligible', attendance: 'Marked attendance' })[student.state];
         cell.append(el('span', `progress-status progress-status--${student.state}`, label));
         return cell;
       })(),
@@ -1007,12 +1332,12 @@ function showStudentProgress(student) {
   const fields = [
     ['Matric number', student.matricNumber],
     ['Department', student.department],
-    ['Status', ({ 'not-started': 'Not started', started: 'Started', threshold: 'Met engagement threshold', attendance: 'Submitted attendance' })[student.state]],
+    ['Status', ({ started: 'Started', threshold: 'Attendance eligible', attendance: 'Marked attendance' })[student.state]],
     ['Unique audio portions', `${Math.floor(student.uniqueSeconds / 60)} minutes ${Math.round(student.uniqueSeconds % 60)} seconds`],
     ['Engagement', `${student.engagementPercent || 0}%`],
     ['Started at', formatDate(student.startedAt, { time: true })],
-    ['Threshold reached', formatDate(student.thresholdMetAt, { time: true })],
-    ['Attendance submitted', formatDate(student.attendanceAt, { time: true })],
+    ['Attendance eligible since', formatDate(student.thresholdMetAt, { time: true })],
+    ['Attendance marked at', formatDate(student.attendanceAt, { time: true })],
   ];
   for (const [label, value] of fields) details.append(el('dt', '', label), el('dd', '', value));
   body.replaceChildren(details);
@@ -1021,19 +1346,32 @@ function showStudentProgress(student) {
 
 function renderSettings(parent) {
   const section = el('section', 'page-stack');
-  section.append(sectionHeader('Settings', 'Course and account information for your lecturer workspace.'));
+  section.append(sectionHeader('Workspace settings', 'Review the course defaults and account details for your lecturer workspace.'));
   const cards = el('div', 'settings-grid');
   const course = el('section', 'panel settings-card');
-  course.append(el('span', 'settings-card__icon', 'P'), el('h2', '', 'Course settings'));
+  const courseHeader = el('div', 'settings-card__header');
+  const courseTitle = el('div', 'settings-card__heading');
+  courseTitle.append(el('span', 'settings-card__eyebrow', 'COURSE'), el('h2', '', 'Course defaults'));
+  courseHeader.append(el('span', 'settings-card__icon', 'P'), courseTitle, el('span', 'settings-card__tag', 'PHS'));
+  course.append(courseHeader);
   const courseDetails = el('dl', 'settings-details');
-  for (const [label, value] of [['Course', 'Physiology'], ['Course code', 'PHS'], ['Departments', 'MBBS and BDS'], ['Default engagement threshold', '75%']]) {
+  for (const [label, value] of [
+    ['Course', 'Physiology'],
+    ['Departments', 'MBBS and BDS'],
+    ['Default attendance window', '2 hours'],
+    ['Default engagement threshold', '75%'],
+  ]) {
     courseDetails.append(el('dt', '', label), el('dd', '', value));
   }
-  course.append(courseDetails, el('p', 'form-field__hint', 'Availability dates and engagement thresholds are configured separately for each lecture.'));
+  course.append(courseDetails, el('p', 'settings-card__note', 'These defaults apply to new lectures. You can adjust attendance times and the engagement threshold for each lecture. Published materials remain accessible after attendance closes.'));
   const account = el('section', 'panel settings-card');
-  account.append(el('span', 'settings-card__icon', 'L'), el('h2', '', 'Lecturer account'));
+  const accountHeader = el('div', 'settings-card__header');
+  const accountTitle = el('div', 'settings-card__heading');
+  accountTitle.append(el('span', 'settings-card__eyebrow', 'SIGNED-IN PROFILE'), el('h2', '', 'Lecturer account'));
+  accountHeader.append(el('span', 'settings-card__icon', initials(state.profile.fullName)), accountTitle, el('span', 'settings-card__tag', 'LECTURER'));
+  account.append(accountHeader);
   const accountDetails = el('dl', 'settings-details');
-  for (const [label, value] of [['Name', state.profile.fullName], ['Email', state.user.email || '—'], ['Access', 'Lecturer']]) {
+  for (const [label, value] of [['Name', state.profile.fullName], ['Email', state.user.email || '—'], ['Access level', 'Lecturer']]) {
     accountDetails.append(el('dt', '', label), el('dd', '', value));
   }
   account.append(accountDetails);
@@ -1057,7 +1395,7 @@ buildShell();
 await navigate('overview');
 setInterval(() => {
   if (state.view === 'overview' && !document.hidden) void refreshOverview();
-}, 60_000);
+}, 15 * 60_000);
 document.addEventListener('visibilitychange', () => {
   if (state.view === 'overview' && !document.hidden) void refreshOverview();
 });
