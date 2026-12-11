@@ -11,7 +11,10 @@ import { el, formatClock, formatDateTime, formatMinutes } from '../../scripts/do
 
 const app = document.querySelector('#app');
 const lectureId = new URLSearchParams(window.location.search).get('lectureId') || '';
-const FLUSH_EVERY_MS = 20000;
+// Progress is written to the server at most once every 12 minutes. Pause,
+// seek, tab hide and page close still flush immediately, so no listening time
+// is lost; this only caps the background write volume.
+const FLUSH_EVERY_MS = 720000;
 const PAGE_KEY_PREFIX = 'phs:slide-page:';
 
 const state = {
