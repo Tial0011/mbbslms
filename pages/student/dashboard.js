@@ -7,7 +7,7 @@ import { getStudentDashboard } from '../../services/student-api.js';
 
 const app = document.querySelector('#app');
 await requireRole('student');
-await mountNavbar('#navbar', { onLogout: logout });
+await mountNavbar('#navbar', { onLogout: logout, variant: 'student' });
 
 let data;
 try {
@@ -62,6 +62,28 @@ function lectureUrl(lectureId) {
   return `${ROUTES.studentLecture}?lectureId=${encodeURIComponent(lectureId)}`;
 }
 
+function studentNavIcon(view) {
+  const paths = {
+    dashboard: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+    lectures: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21z"/><path d="M4 5.5v13A2.5 2.5 0 0 1 6.5 16H20M8 7h8M8 10h8"/>',
+    progress: '<path d="M4 19V5M4 19h17"/><path d="m7 15 4-4 3 2 5-6"/><path d="M16 7h3v3"/>',
+    attendance: '<rect x="5" y="4.5" width="14" height="17" rx="2"/><path d="M9 3h6v3H9zM8 12l2 2 5-5M8 17h8"/>',
+    profile: '<circle cx="12" cy="8" r="3.5"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  };
+  const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  icon.setAttribute('viewBox', '0 0 24 24');
+  icon.setAttribute('fill', 'none');
+  icon.setAttribute('stroke', 'currentColor');
+  icon.setAttribute('stroke-width', '1.8');
+  icon.setAttribute('stroke-linecap', 'round');
+  icon.setAttribute('stroke-linejoin', 'round');
+  icon.setAttribute('aria-hidden', 'true');
+  const holder = document.createElement('span');
+  holder.innerHTML = paths[view];
+  icon.append(...holder.childNodes);
+  return icon;
+}
+
 function navigate(view) {
   state.view = view;
   render();
@@ -70,9 +92,11 @@ function navigate(view) {
 }
 
 function viewButton(view, label, active) {
-  const button = el('button', `student-nav__item${active ? ' is-active' : ''}`, label);
+  const button = el('button', `student-nav__item${active ? ' is-active' : ''}`);
   button.type = 'button';
+  button.dataset.view = view;
   button.setAttribute('aria-current', active ? 'page' : 'false');
+  button.append(studentNavIcon(view), el('span', 'student-nav__label', label));
   button.addEventListener('click', () => navigate(view));
   return button;
 }
@@ -80,19 +104,41 @@ function viewButton(view, label, active) {
 function createShell() {
   const shell = el('div', 'student-workspace');
   const welcome = el('section', 'student-welcome');
-  const welcomeCopy = el('div');
+  const welcomeCopy = el('div', 'student-welcome__copy');
   welcomeCopy.append(
-    el('p', 'student-eyebrow', 'PHYSIOLOGY · PHS'),
-    el('h1', '', `Good day, ${firstName}`),
-    el('p', '', 'Pick up where you left off or explore your available lectures.'),
+    el('p', 'student-eyebrow', 'YOUR PHS STUDENT SPACE'),
+    el('h1', '', 'Physiology, in focus.'),
+    el('p', '', `Your lecture slides, recordings, listening progress, and attendance for the ${data.student.department} programme.`),
+  );
+  const exploreLectures = el('button', 'student-welcome__action');
+  exploreLectures.type = 'button';
+  exploreLectures.append(el('span', '', 'Explore lectures'), el('span', 'student-welcome__action-arrow', '→'));
+  exploreLectures.addEventListener('click', () => navigate('lectures'));
+  welcomeCopy.append(exploreLectures);
+
+  const coursePanel = el('div', 'student-welcome__course');
+  const courseHeading = el('div', 'student-welcome__course-heading');
+  courseHeading.append(
+    el('span', 'student-welcome__course-label', 'COURSE'),
+    el('span', 'student-welcome__course-code', data.course.code),
+  );
+  coursePanel.append(
+    courseHeading,
+    el('h2', 'student-welcome__course-title', data.course.title),
+    el('div', 'student-welcome__course-divider'),
   );
   const studentChip = el('div', 'student-welcome__identity');
+  const studentCopy = el('span', 'student-welcome__student-copy');
   studentChip.append(
     el('span', 'student-welcome__avatar', firstName.slice(0, 1).toUpperCase()),
-    el('span', '', data.student.fullName),
+    studentCopy,
+  );
+  studentCopy.append(
+    el('strong', '', data.student.fullName),
     el('span', 'student-department', data.student.department),
   );
-  welcome.append(welcomeCopy, studentChip);
+  coursePanel.append(studentChip);
+  welcome.append(welcomeCopy, coursePanel);
 
   const nav = el('nav', 'student-nav');
   nav.setAttribute('aria-label', 'Student sections');
@@ -107,7 +153,7 @@ function createShell() {
   const content = el('main', 'student-content');
   content.id = 'student-content';
   content.tabIndex = -1;
-  shell.append(welcome, nav, content);
+  shell.append(nav, welcome, content);
   app.replaceChildren(shell);
   return content;
 }

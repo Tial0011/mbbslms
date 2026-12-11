@@ -6,3 +6,25 @@
 .navbar__links { display: flex; align-items: center; gap: var(--space-4); font-size: var(--font-size-sm); }
 .navbar__logout { padding: var(--space-2) var(--space-4); border: 1px solid rgb(255 255 255 / 0.4); border-radius: var(--radius-md); background: transparent; color: var(--color-white); font-weight: 600; cursor: pointer; }
 .navbar__logout:hover { background: rgb(255 255 255 / 0.12); }
+.navbar--student { position: sticky; z-index: 30; top: 0; border-bottom: 1px solid rgb(255 255 255 / .12); background: linear-gradient(110deg, #0b1c42, #12376f); box-shadow: 0 5px 22px rgb(7 22 51 / .18); }
+.navbar--student .navbar__inner { min-height: 4.35rem; }
+.navbar--student .navbar__brand { display: inline-flex; align-items: center; gap: .7rem; }
+.navbar__brand-mark { display: grid; width: 38px; height: 38px; place-items: center; border: 1px solid rgb(255 255 255 / .27); border-radius: 12px; color: #17356d; background: linear-gradient(145deg, #fff, #dce8ff); box-shadow: 0 4px 12px rgb(2 14 37 / .2); font-size: 1rem; font-weight: 900; }
+.navbar__brand-copy { display: grid; gap: .08rem; }
+.navbar__brand-copy strong { font-size: .94rem; letter-spacing: .01em; }
+.navbar__brand-copy small { color: #bdcce4; font-size: .66rem; font-weight: 500; letter-spacing: .035em; }
+.navbar--student .navbar__logout { min-height: 38px; padding-inline: .85rem; border-color: rgb(255 255 255 / .2); border-radius: 10px; background: rgb(255 255 255 / .08); font-size: .76rem; transition: background .15s, border-color .15s; }
+.navbar--student .navbar__logout:hover { border-color: rgb(255 255 255 / .35); background: rgb(255 255 255 / .15); }
+.navbar--student .navbar__links { gap: .55rem; }
+.navbar__back { display: inline-flex; min-height: 38px; align-items: center; gap: .4rem; padding: 0 .7rem; border: 1px solid rgb(255 255 255 / .2); border-radius: 10px; color: #eef4ff; font-size: .76rem; font-weight: 750; text-decoration: none; transition: background .15s, border-color .15s; }
+.navbar__back::before { content: "‹"; font-size: 1.25rem; font-weight: 500; line-height: 1; }
+.navbar__back:hover { border-color: rgb(255 255 255 / .35); background: rgb(255 255 255 / .12); }
+.navbar__back:focus-visible, .navbar--student .navbar__logout:focus-visible { outline: 3px solid #9fc2ff; outline-offset: 2px; }
+@media (max-width: 520px) {
+  .navbar--student .navbar__inner { min-height: 3.8rem; gap: .45rem; }
+  .navbar--student .navbar__brand { gap: .5rem; }
+  .navbar--student .navbar__brand-mark { width: 34px; height: 34px; border-radius: 10px; }
+  .navbar--student .navbar__brand-copy small { display: none; }
+  .navbar--student .navbar__links { gap: .35rem; }
+  .navbar--student .navbar__back, .navbar--student .navbar__logout { min-height: 36px; padding-inline: .55rem; font-size: .7rem; }
+}

@@ -1,5 +1,5 @@
 import { db, requireIdentity, timestampDate } from './_shared/firebase.mjs';
-import { COURSE_ID, effectiveStatus, isAttendanceLive } from './_shared/domain.mjs';
+import { COURSE_ID, compareAttendanceByMatric, effectiveStatus, isAttendanceLive } from './_shared/domain.mjs';
 import { ensureAudioDuration } from './_shared/lectures.mjs';
 import { endpoint, HttpError, json, readJson, requireId } from './_shared/http.mjs';
 
@@ -25,7 +25,7 @@ async function handler(request) {
         submittedAt: timestampDate(data.submittedAt)?.toISOString() || null,
         engagementPercent: data.engagementPercent || 0,
       };
-    }).sort((a, b) => (b.submittedAt || '').localeCompare(a.submittedAt || ''));
+    }).sort(compareAttendanceByMatric);
     return json({ lecture: { id: lectureId, title: lectureSnapshot.data().title }, attendance: rows });
   }
 

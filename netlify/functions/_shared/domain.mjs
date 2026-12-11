@@ -4,6 +4,15 @@ export function effectiveStatus(lecture) {
   return lecture.publishedAt ? 'published' : 'draft';
 }
 
+export function compareAttendanceByMatric(a, b) {
+  const matricA = String(a.matricNumber || '').trim();
+  const matricB = String(b.matricNumber || '').trim();
+  if (!matricA) return matricB ? 1 : 0;
+  if (!matricB) return -1;
+  return matricA.localeCompare(matricB, undefined, { numeric: true, sensitivity: 'base' })
+    || String(a.fullName || '').localeCompare(String(b.fullName || ''), undefined, { sensitivity: 'base' });
+}
+
 export function isAttendanceLive(lecture, now = Date.now()) {
   const start = toMillis(lecture.availableFrom);
   const end = toMillis(lecture.availableUntil);
@@ -44,6 +53,12 @@ export function mergeIntervals(existing, incoming, durationSeconds) {
 
 export function uniqueSeconds(intervals) {
   return intervals.reduce((total, interval) => total + interval.end - interval.start, 0);
+}
+
+export function isAudioProgressComplete(uniqueSecondsValue, durationSeconds) {
+  const total = Number(uniqueSecondsValue);
+  const duration = Number(durationSeconds);
+  return Number.isFinite(total) && Number.isFinite(duration) && duration > 0 && total >= duration;
 }
 
 export function studentProgressStatus(progress, attendanceRecorded, durationSeconds, thresholdPercent) {

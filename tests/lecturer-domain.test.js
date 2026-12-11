@@ -1,14 +1,29 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  compareAttendanceByMatric,
   countNotStartedStudents,
   engagementState,
   effectiveStatus,
+  isAudioProgressComplete,
   isAttendanceLive,
   mergeIntervals,
   studentProgressStatus,
   uniqueSeconds,
 } from '../netlify/functions/_shared/domain.mjs';
+
+test('attendance reports sort naturally by matric number, not submission time', () => {
+  const rows = [
+    { matricNumber: 'MBBS/2024/10', fullName: 'Ten', submittedAt: '2026-12-11T18:00:00.000Z' },
+    { matricNumber: 'MBBS/2024/2', fullName: 'Two', submittedAt: '2026-12-11T17:00:00.000Z' },
+    { matricNumber: '', fullName: 'No matric', submittedAt: '2026-12-11T19:00:00.000Z' },
+  ];
+
+  assert.deepEqual(
+    rows.sort(compareAttendanceByMatric).map((row) => row.fullName),
+    ['Two', 'Ten', 'No matric'],
+  );
+});
 
 test('published lectures remain available outside the attendance window', () => {
   const start = Date.parse('2026-05-01T10:00:00.000Z');
@@ -42,6 +57,13 @@ test('student progress distinguishes eligibility, full completion, and recorded 
   assert.equal(studentProgressStatus({ started: true, uniqueSeconds: 75 }, false, 100, 75), 'attendance_eligible');
   assert.equal(studentProgressStatus({ started: true, uniqueSeconds: 100 }, false, 100, 75), 'completed');
   assert.equal(studentProgressStatus({ started: true, uniqueSeconds: 75 }, true, 100, 75), 'attendance_recorded');
+});
+
+test('completed audio progress requires the full known duration', () => {
+  assert.equal(isAudioProgressComplete(99.9, 100), false);
+  assert.equal(isAudioProgressComplete(100, 100), true);
+  assert.equal(isAudioProgressComplete(120, 100), true);
+  assert.equal(isAudioProgressComplete(100, 0), false);
 });
 
 test('overlapping or repeated playback intervals count only unique audio portions', () => {

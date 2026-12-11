@@ -747,8 +747,13 @@ async function previewLecture(lecture) {
     }
     const content = el('div', 'preview-content');
     if (canPublish) content.append(lectureWorkflow(1));
-    content.append(el('p', 'eyebrow', lecture.topic), el('p', 'preview-description', lecture.description));
-    content.append(createAudioPreview(lecture, media.audio), createSlidesPreview(lecture, media.slides));
+    const summary = el('div', 'preview-summary');
+    summary.append(el('p', 'eyebrow', lecture.topic), el('p', 'preview-description', lecture.description));
+    const workspace = el('div', 'preview-workspace');
+    const primary = el('section', 'preview-workspace__primary');
+    primary.append(createSlidesPreview(lecture, media.slides));
+    const support = el('aside', 'preview-workspace__support');
+    support.append(createAudioPreview(lecture, media.audio));
     if (lecture.video && media.video) {
       const video = el('section', 'preview-material');
       video.append(el('h3', '', 'Optional lecture video'));
@@ -757,7 +762,7 @@ async function previewLecture(lecture) {
       player.preload = 'metadata';
       player.src = media.video;
       video.append(player);
-      content.append(video);
+      support.append(video);
     }
     const attendance = el('div', 'preview-availability');
     attendance.append(
@@ -766,7 +771,9 @@ async function previewLecture(lecture) {
       el('span', '', `Minimum engagement to mark attendance: ${lecture.minEngagementPercent}%`),
       el('span', '', 'Published learning materials remain available outside this attendance window.'),
     );
-    content.append(attendance);
+    support.append(attendance);
+    workspace.append(primary, support);
+    content.append(summary, workspace);
     if (canPublish) {
       const nextStep = el('div', 'preview-next-step');
       nextStep.append(el('strong', '', 'Next: publish when ready'), el('span', '', 'Students can access the materials anytime after publishing. Attendance is limited to the window shown above.'));
@@ -1110,7 +1117,7 @@ async function refreshCurrentView(view = state.view) {
 
 function renderAttendance(parent) {
   const section = el('section', 'page-stack');
-  section.append(sectionHeader('Attendance register', 'Choose a lecture to review confirmed submissions, filter student records, or download a CSV report.'));
+  section.append(sectionHeader('Attendance register', 'Choose a lecture to review submissions sorted by matric number, filter student records, or download a CSV report.'));
   if (!state.lectures.length) {
     section.append(emptyMessage('No lectures available', 'Create a lecture before attendance reports can be shown.'));
     parent.replaceChildren(section);
@@ -1185,7 +1192,11 @@ function drawAttendance(parent, lectureTitle, rows, term, department) {
   const table = el('table', 'data-table');
   const header = el('thead');
   const headerRow = el('tr');
-  for (const label of ['Full name', 'Matric number', 'Department', 'Attendance time', 'Engagement']) headerRow.append(el('th', '', label));
+  for (const label of ['Full name', 'Matric number', 'Department', 'Attendance time', 'Engagement']) {
+    const heading = el('th', '', label);
+    if (label === 'Matric number') heading.setAttribute('aria-sort', 'ascending');
+    headerRow.append(heading);
+  }
   header.append(headerRow);
   const body = el('tbody');
   for (const row of filtered) {

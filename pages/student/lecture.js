@@ -22,7 +22,11 @@ const app = document.querySelector('#lecture-app');
 const lectureId = new URLSearchParams(location.search).get('lectureId');
 const PROGRESS_SYNC_INTERVAL_MS = 2 * 60 * 1000;
 const { user } = await requireRole('student');
-await mountNavbar('#navbar', { onLogout: logout });
+await mountNavbar('#navbar', {
+  onLogout: logout,
+  variant: 'student',
+  backLink: { href: ROUTES.studentDashboard, label: 'Lectures' },
+});
 
 function el(tag, className = '', text = '') {
   const node = document.createElement(tag);
@@ -114,14 +118,6 @@ function renderLecture(initialLecture) {
   const lecture = initialLecture;
   document.title = `${lecture.title} | PHS LMS`;
   const page = el('div', 'student-lecture-page');
-  const back = el('a', 'student-lecture-breadcrumb', '← Back to my lectures');
-  back.href = ROUTES.studentDashboard;
-  back.addEventListener('click', (event) => {
-    if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
-      event.preventDefault();
-      location.assign(ROUTES.studentDashboard);
-    }
-  });
   const heading = el('header', 'student-lecture-heading');
   heading.append(
     el('p', 'student-eyebrow', 'PHYSIOLOGY · PHS'),
@@ -132,7 +128,7 @@ function renderLecture(initialLecture) {
   if (!lecture.video?.url) columns.classList.add('student-learning-grid--single');
   const left = el('div', 'student-learning-column');
   const right = el('div', 'student-learning-column');
-  page.append(back, heading, columns);
+  page.append(heading, columns);
   columns.append(left, right);
 
   const audioCard = el('section', 'student-study-audio');
@@ -183,7 +179,7 @@ function renderLecture(initialLecture) {
   audioTimeline.append(
     seek,
     times,
-    el('p', 'student-audio__seek-hint', 'After choosing a slide above, drag this timeline to the matching part of the recording.'),
+    el('p', 'student-audio__seek-hint', 'Drag to move through the recording, or use −10 / +10 for quick adjustments.'),
   );
   const volumeLabel = el('label', 'student-audio__volume');
   volumeLabel.append(el('span', '', 'Volume'));
@@ -359,11 +355,28 @@ function renderLecture(initialLecture) {
   let audioRecoveryAttempted = false;
   const playbackRates = [1, 1.25, 1.5, 2];
 
+  function isLectureComplete() {
+    return Number(lecture.durationSeconds) > 0
+      && confirmedUniqueSeconds >= Number(lecture.durationSeconds);
+  }
+
+  function stopTrackingAtCompletion() {
+    if (!isLectureComplete()) return false;
+    tracking = false;
+    previousPosition = null;
+    previousClock = null;
+    collected = [];
+    status.textContent = 'Topic complete. You can replay the audio; progress tracking has stopped.';
+    status.classList.remove('is-error');
+    return true;
+  }
+
   function drawProgress() {
     const displayed = Math.max(0, Math.min(100, confirmedPercent));
     percent.textContent = `${Math.round(displayed)}% confirmed unique audio`;
     progressTrack.setAttribute('aria-valuenow', String(Math.round(displayed)));
     progressFill.style.width = `${displayed}%`;
+    stopTrackingAtCompletion();
     updateAttendance();
   }
 
@@ -397,6 +410,10 @@ function renderLecture(initialLecture) {
   }
 
   function setSyncMessage(message, kind = '') {
+    if (isLectureComplete() && kind !== 'error') {
+      message = 'Topic complete. Further listening will not be tracked.';
+      kind = '';
+    }
     const finishedListening = lecture.attendance.recorded
       || confirmedPercent >= Number(lecture.minEngagementPercent);
     syncStatus.hidden = message === 'Listening progress is synced.' && finishedListening;
@@ -406,10 +423,15 @@ function renderLecture(initialLecture) {
   }
 
   function addCollectedInterval(start, end) {
+    if (isLectureComplete()) return;
     collected = mergeLocalIntervals([...collected, { start, end }]);
   }
 
   async function flushCollected({ forceSync = false } = {}) {
+    if (stopTrackingAtCompletion()) {
+      if (forceSync) await syncPending(true);
+      return;
+    }
     if (localSavePromise) {
       await localSavePromise;
       if (collected.length) return flushCollected({ forceSync });
@@ -441,8 +463,19 @@ function renderLecture(initialLecture) {
   }
 
   async function syncPending(force = false) {
-    if (syncInFlight || !navigator.onLine) {
-      if (!navigator.onLine) setSyncMessage('Offline: progress is queued on this device and will sync when you reconnect.', 'pending');
+    if (syncInFlight) return;
+    if (isLectureComplete()) {
+      try {
+        await removePendingStudentProgress(user.uid, lecture.id);
+        pending = null;
+        collected = [];
+      } catch (error) {
+        setSyncMessage(error.message || 'Completed progress could not be cleared locally.', 'error');
+      }
+      return;
+    }
+    if (!navigator.onLine) {
+      setSyncMessage('Offline: progress is queued on this device and will sync when you reconnect.', 'pending');
       return;
     }
     if (!force && Date.now() - lastProgressSyncAt < PROGRESS_SYNC_INTERVAL_MS) return;
@@ -463,6 +496,7 @@ function renderLecture(initialLecture) {
           index === batches.length - 1 ? pending.lastPositionSeconds : undefined,
         );
         latestProgress = response.progress;
+        if (latestProgress.uniqueSeconds >= latestProgress.durationSeconds) break;
       }
       await removePendingStudentProgress(user.uid, lecture.id);
       pending = null;
@@ -842,8 +876,10 @@ function renderLecture(initialLecture) {
     }
   });
   media.addEventListener('playing', () => {
-    tracking = true;
-    status.textContent = 'Playing. Unique listened sections are being saved.';
+    tracking = !isLectureComplete();
+    status.textContent = isLectureComplete()
+      ? 'Topic complete. You can replay the audio; progress tracking has stopped.'
+      : 'Playing. Unique listened sections are being saved.';
     status.classList.remove('is-error');
     audioRecoveryAttempted = false;
     setPlayButtonState(true);
@@ -869,7 +905,9 @@ function renderLecture(initialLecture) {
     previousClock = null;
     setPlayButtonState(false);
     if (!media.ended && !media.error && !changingAudioSource) {
-      status.textContent = 'Paused. Listening progress is saved; resume whenever you’re ready.';
+      status.textContent = isLectureComplete()
+        ? 'Topic complete. You can replay the audio; progress tracking has stopped.'
+        : 'Paused. Listening progress is saved; resume whenever you’re ready.';
       void flushCollected();
       if (!cachedAudioBlob) void downloadAudioForOffline();
     }
@@ -883,14 +921,16 @@ function renderLecture(initialLecture) {
   media.addEventListener('seeked', () => {
     isSeeking = false;
     if (!media.paused) {
-      tracking = true;
+      tracking = !isLectureComplete();
       resetPlaybackBaseline();
     }
   });
   media.addEventListener('ended', () => {
     tracking = false;
     setPlayButtonState(false);
-    status.textContent = 'Recording finished. Your unique listening progress is up to date.';
+    status.textContent = isLectureComplete()
+      ? 'Topic complete. Further playback will not be tracked.'
+      : 'Recording finished. Your unique listening progress is up to date.';
     void flushCollected();
   });
   media.addEventListener('error', async () => {
@@ -920,7 +960,9 @@ function renderLecture(initialLecture) {
       return;
     }
     if (!navigator.onLine) {
-      status.textContent = 'You’re offline. Listening progress is saved on this device; reconnect to resume audio.';
+      status.textContent = isLectureComplete()
+        ? 'Topic complete. Reconnect if you want to replay the recording.'
+        : 'You’re offline. Listening progress is saved on this device; reconnect to resume audio.';
       status.classList.add('is-error');
       return;
     }
@@ -1049,9 +1091,11 @@ function renderLecture(initialLecture) {
     const shouldResume = tracking || !media.paused;
     try {
       if (await useCachedAudio({ resumePlayback: shouldResume })) {
-        status.textContent = shouldResume
-          ? 'Continuing from the saved offline audio. Listening progress is still being recorded.'
-          : 'Saved offline audio is ready. Listening progress will be recorded when you play.';
+        status.textContent = isLectureComplete()
+          ? 'Topic complete. Replays will not change your saved progress.'
+          : shouldResume
+            ? 'Continuing from the saved offline audio. Listening progress is still being recorded.'
+            : 'Saved offline audio is ready. Listening progress will be recorded when you play.';
       } else {
         setOfflineAudioStatus('The offline audio copy is not ready yet. Reconnect to finish saving it.', 'pending');
       }
@@ -1150,16 +1194,9 @@ function createSlideViewer(slides) {
   const retry = el('button', 'student-button student-button--secondary student-slide-retry', 'Retry slides');
   retry.type = 'button';
   retry.hidden = true;
-  const pageScrubber = el('input', 'student-slide-scrubber');
-  pageScrubber.type = 'range';
-  pageScrubber.min = '1';
-  pageScrubber.max = '1';
-  pageScrubber.value = '1';
-  pageScrubber.disabled = true;
-  pageScrubber.setAttribute('aria-label', 'Choose slide');
   canvasWrap.append(canvas, status, retry);
-  viewer.append(toolbar, canvasWrap, pageScrubber);
-  const controls = { viewer, canvas, canvasWrap, status, label, previous, next, zoomOut, zoomIn, zoomLabel, fullscreen, retry, pageScrubber };
+  viewer.append(toolbar, canvasWrap);
+  const controls = { viewer, canvas, canvasWrap, status, label, previous, next, zoomOut, zoomIn, zoomLabel, fullscreen, retry };
   retry.addEventListener('click', async () => {
     retry.disabled = true;
     status.hidden = false;
@@ -1178,7 +1215,7 @@ function createSlideViewer(slides) {
 }
 
 async function renderPdf(source, controls) {
-  const { viewer, canvas, canvasWrap, status, label, previous, next, zoomOut, zoomIn, zoomLabel, fullscreen, retry, pageScrubber } = controls;
+  const { viewer, canvas, canvasWrap, status, label, previous, next, zoomOut, zoomIn, zoomLabel, fullscreen, retry } = controls;
   retry.hidden = true;
   status.hidden = false;
   status.classList.remove('is-error');
@@ -1213,7 +1250,6 @@ async function renderPdf(source, controls) {
       next.disabled = true;
       zoomOut.disabled = true;
       zoomIn.disabled = true;
-      pageScrubber.disabled = true;
       try {
         const page = await pdf.getPage(pageNumber);
         const base = page.getViewport({ scale: 1 });
@@ -1238,9 +1274,6 @@ async function renderPdf(source, controls) {
         });
         await renderTask.promise;
         label.textContent = `Page ${pageNumber} of ${pdf.numPages}`;
-        pageScrubber.max = String(pdf.numPages);
-        pageScrubber.value = String(pageNumber);
-        pageScrubber.disabled = pdf.numPages <= 1;
         zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
         viewer.classList.toggle('student-slide-viewer--zoomed', zoom > 1);
         status.hidden = true;
@@ -1266,11 +1299,6 @@ async function renderPdf(source, controls) {
     };
     previous.addEventListener('click', () => { pageNumber = Math.max(1, pageNumber - 1); status.hidden = false; void update(); });
     next.addEventListener('click', () => { pageNumber = Math.min(pdf.numPages, pageNumber + 1); status.hidden = false; void update(); });
-    pageScrubber.addEventListener('change', () => {
-      pageNumber = Math.max(1, Math.min(pdf.numPages, Number(pageScrubber.value)));
-      status.hidden = false;
-      void update();
-    });
     zoomOut.addEventListener('click', () => { zoom = Math.max(.75, zoom - .25); status.hidden = false; void update(); });
     zoomIn.addEventListener('click', () => { zoom = Math.min(3, zoom + .25); status.hidden = false; void update(); });
     fullscreen.addEventListener('click', async () => {

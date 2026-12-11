@@ -1,6 +1,6 @@
 import { FieldValue } from 'firebase-admin/firestore';
 import { db, requireIdentity } from './_shared/firebase.mjs';
-import { COURSE_ID, effectiveStatus, mergeIntervals, uniqueSeconds } from './_shared/domain.mjs';
+import { COURSE_ID, effectiveStatus, isAudioProgressComplete, mergeIntervals, uniqueSeconds } from './_shared/domain.mjs';
 import { ensureAudioDuration } from './_shared/lectures.mjs';
 import { endpoint, HttpError, json, readJson, requireId } from './_shared/http.mjs';
 
@@ -40,7 +40,19 @@ async function handler(request) {
   await db.runTransaction(async (transaction) => {
     const currentSnapshot = await transaction.get(progressRef);
     const current = currentSnapshot.data() || {};
-    const listenedIntervals = mergeIntervals(current.listenedIntervals || [], incoming, duration);
+    const existingIntervals = Array.isArray(current.listenedIntervals) ? current.listenedIntervals : [];
+    const existingTotal = uniqueSeconds(existingIntervals);
+    if (isAudioProgressComplete(existingTotal, duration)) {
+      result = {
+        uniqueSeconds: existingTotal,
+        durationSeconds: duration,
+        engagementPercent: 100,
+        thresholdMet: Boolean(current.thresholdMetAt)
+          || existingTotal / duration * 100 >= lecture.minEngagementPercent,
+      };
+      return;
+    }
+    const listenedIntervals = mergeIntervals(existingIntervals, incoming, duration);
     if (listenedIntervals.length > 1000) {
       throw new HttpError(400, 'too_many_intervals', 'Progress has too many separate intervals.');
     }
